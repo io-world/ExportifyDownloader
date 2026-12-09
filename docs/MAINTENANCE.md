@@ -2,7 +2,7 @@
 
 Operational commands and recovery steps for this downloader project.
 
-Playlist CSV files are expected to be exported from https://exportify.app/ and placed in the local `exportify.app` folder.
+Playlist CSV files are expected to be exported from https://exportify.app/ and placed in the local `playlists` folder.
 
 ## 0) Config Defaults
 
@@ -23,7 +23,7 @@ python main.py --config-path ./downloader.config.json
 ## 1) Normal Run
 
 ```bash
-python main.py --csv-path ./exportify.app/3_dnb_dance_floor.csv
+python main.py --csv-path ./playlists/3_dnb_dance_floor.csv
 ```
 
 Live console feedback now shows each row as it moves through `checking`, `resolved`, `using saved resolution`, `downloading`, `downloaded`, `skip`, `unresolved`, or `error`.
@@ -31,7 +31,7 @@ Live console feedback now shows each row as it moves through `checking`, `resolv
 Resolve-only pass without downloading audio:
 
 ```bash
-python main.py --csv-path ./exportify.app/3_dnb_dance_floor.csv --resolve-only
+python main.py --csv-path ./playlists/3_dnb_dance_floor.csv --resolve-only
 ```
 
 Equivalent config-driven flow:
@@ -45,7 +45,7 @@ Equivalent config-driven flow:
 Retry unresolved and error rows with cookies:
 
 ```bash
-python main.py --csv-path ./exportify.app/3_dnb_dance_floor.csv --cookies-from-browser edge
+python main.py --csv-path ./playlists/3_dnb_dance_floor.csv --cookies-from-browser edge
 ```
 
 Rows marked with `download_status=retry` do not need manual CSV cleanup. Rerun later and the downloader will automatically attempt those rows again.
@@ -53,7 +53,7 @@ Rows marked with `download_status=retry` do not need manual CSV cleanup. Rerun l
 Force retry of all downloaded rows:
 
 ```bash
-python main.py --csv-path ./exportify.app/3_dnb_dance_floor.csv --force-redownload
+python main.py --csv-path ./playlists/3_dnb_dance_floor.csv --force-redownload
 ```
 
 ## 3) Full Retag-Only Pass
@@ -61,13 +61,13 @@ python main.py --csv-path ./exportify.app/3_dnb_dance_floor.csv --force-redownlo
 If audio files exist and you only want metadata updates:
 
 ```bash
-python -m exportify_downloader.scripts.reconcile_metadata ./exportify.app/3_dnb_dance_floor.csv
+python -m exportify_downloader.scripts.reconcile_metadata ./playlists/3_dnb_dance_floor.csv
 ```
 
 Only retag rows already marked downloaded:
 
 ```bash
-python -m exportify_downloader.scripts.reconcile_metadata ./exportify.app/3_dnb_dance_floor.csv --downloaded-only
+python -m exportify_downloader.scripts.reconcile_metadata ./playlists/3_dnb_dance_floor.csv --downloaded-only
 ```
 
 ## 4) Reconcile Downloaded Rows With Empty output_file
@@ -79,13 +79,13 @@ Note: with the source/work CSV model, reconcile updates the `_work.csv`. If you 
 Run the reconcile utility directly:
 
 ```powershell
-.\.venv\Scripts\python.exe -m exportify_downloader.scripts.reconcile .\exportify.app\3_dnb_dance_floor.csv
-.\.venv\Scripts\python.exe -m exportify_downloader.scripts.reconcile .\exportify.app\3_dnb_dance_floor_work.csv
-.\.venv\Scripts\python.exe -m exportify_downloader.scripts.reconcile .\exportify.app\3_dnb_dance_floor.csv --files-dir .\exportify.app\3_dnb_dance_floor
-.\.venv\Scripts\python.exe -m exportify_downloader.scripts.reconcile .\exportify.app\3_dnb_dance_floor.csv --clear-missing
+.\.venv\Scripts\python.exe -m exportify_downloader.scripts.reconcile .\playlists\3_dnb_dance_floor.csv
+.\.venv\Scripts\python.exe -m exportify_downloader.scripts.reconcile .\playlists\3_dnb_dance_floor_work.csv
+.\.venv\Scripts\python.exe -m exportify_downloader.scripts.reconcile .\playlists\3_dnb_dance_floor.csv --files-dir .\playlists\3_dnb_dance_floor
+.\.venv\Scripts\python.exe -m exportify_downloader.scripts.reconcile .\playlists\3_dnb_dance_floor.csv --clear-missing
 ```
 
-If there is only one CSV in `exportify.app`, the script can also be run without arguments:
+If there is only one CSV in `playlists`, the script can also be run without arguments:
 
 ```powershell
 .\.venv\Scripts\python.exe -m exportify_downloader.scripts.reconcile
@@ -94,7 +94,7 @@ If there is only one CSV in `exportify.app`, the script can also be run without 
 Create a combined download-status summary and CSV of tracks that still need downloading:
 
 ```powershell
-.\.venv\Scripts\python.exe .\tools\playlist_download_report.py .\exportify.app
+.\.venv\Scripts\python.exe .\tools\playlist_download_report.py .\playlists
 ```
 
 The report writes to `run_logs/playlist_download_report_<timestamp>.csv` by default. It includes per-playlist and folder-wide completion counts. Each missing track row includes `output_folder`, the playlist's normal download folder. To download the report, pass the exact path printed by the report:
@@ -119,7 +119,7 @@ Python syntax check:
 Inspect tag values:
 
 ```powershell
-ffprobe -v error -show_entries format_tags=title,artist,album,track,row_id,spotify_track_id,comment -of default=noprint_wrappers=1:nokey=0 ".\exportify.app\3_dnb_dance_floor\<file>.m4a"
+ffprobe -v error -show_entries format_tags=title,artist,album,track,row_id,spotify_track_id,comment -of default=noprint_wrappers=1:nokey=0 ".\playlists\3_dnb_dance_floor\<file>.m4a"
 ```
 
 ## 6) Common Issues

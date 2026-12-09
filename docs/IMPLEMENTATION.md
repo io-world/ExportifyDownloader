@@ -162,10 +162,10 @@ Each CSV downloads into a sibling folder named after the CSV stem.
 
 Example:
 
-- CSV: `exportify.app\3_dnb_dance_floor.csv`
-- output dir: `exportify.app\3_dnb_dance_floor\`
+- CSV: `playlists\3_dnb_dance_floor.csv`
+- output dir: `playlists\3_dnb_dance_floor\`
 
-If the active CSV is `exportify.app\3_dnb_dance_floor_work.csv`, the output dir is still `exportify.app\3_dnb_dance_floor\`.
+If the active CSV is `playlists\3_dnb_dance_floor_work.csv`, the output dir is still `playlists\3_dnb_dance_floor\`.
 
 The downloader builds a stable base name from:
 
@@ -210,7 +210,7 @@ Use it when:
 - files were moved between equivalent download folders
 - you want to restore retagging ability without redownloading
 
-It can auto-discover the CSV if there is exactly one `.csv` in `exportify.app`.
+It can auto-discover the CSV if there is exactly one `.csv` in `playlists`.
 
 `reconcile_metadata.py` exists for the related case where the local audio file is already on disk and you want to refresh metadata from the CSV without downloading. It reuses the same file-matching approach as reconcile, then writes metadata tags to the matched files.
 
@@ -229,6 +229,7 @@ The config file currently includes:
 - `IdOrder`
 - `CookiesFromBrowser`
 - `CookiesFile`
+- `FfmpegPath`
 
 Current meaning of the most important runtime settings:
 
@@ -238,6 +239,7 @@ Current meaning of the most important runtime settings:
 - `DownloadEnabled`: whether the run stops after resolution or continues into download
 - `DurationTolerance`: maximum allowed duration mismatch in seconds
 - `IdOrder`: row processing order by persistent work CSV `id` or priority bucket
+- `FfmpegPath`: optional folder containing `ffmpeg` and `ffprobe`; empty means use PATH. Downloads stop at startup with a clear error if either tool can't be found
 
 CLI arguments override config values.
 
@@ -331,7 +333,7 @@ Good validation commands:
 
 ```bash
 python -m py_compile main.py exportify_downloader/launcher/main.py exportify_downloader/core/downloader.py exportify_downloader/scripts/reconcile.py
-python main.py --csv-path ./exportify.app/3_dnb_dance_floor.csv --limit 1
+python main.py --csv-path ./playlists/3_dnb_dance_floor.csv --limit 1
 python -m exportify_downloader.scripts.reconcile
 ```
 

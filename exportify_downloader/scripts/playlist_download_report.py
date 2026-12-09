@@ -72,8 +72,8 @@ def parse_args() -> argparse.Namespace:
         "folder_path",
         type=Path,
         nargs="?",
-        default=Path("./exportify.app"),
-        help="Folder containing playlist CSV files (default: ./exportify.app).",
+        default=Path("./playlists"),
+        help="Folder containing playlist CSV files (default: ./playlists).",
     )
     parser.add_argument(
         "--csv-out",

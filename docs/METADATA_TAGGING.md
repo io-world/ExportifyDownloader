@@ -77,11 +77,11 @@ If `output_file` is blank but the audio file already exists on disk, first run `
 Use ffprobe to confirm written tags:
 
 ```powershell
-ffprobe -v error -show_entries format_tags=title,artist,album,track,row_id,row_key,spotify_track_id,comment -of default=noprint_wrappers=1:nokey=0 ".\exportify.app\3_dnb_dance_floor\<file>.m4a"
+ffprobe -v error -show_entries format_tags=title,artist,album,track,row_id,row_key,spotify_track_id,comment -of default=noprint_wrappers=1:nokey=0 ".\playlists\3_dnb_dance_floor\<file>.m4a"
 ```
 
 Use ffprobe to confirm attached cover art streams:
 
 ```powershell
-ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,disposition:stream_tags=title,comment -of default=noprint_wrappers=1:nokey=0 ".\exportify.app\3_dnb_dance_floor\<file>.mp3"
+ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,disposition:stream_tags=title,comment -of default=noprint_wrappers=1:nokey=0 ".\playlists\3_dnb_dance_floor\<file>.mp3"
 ```

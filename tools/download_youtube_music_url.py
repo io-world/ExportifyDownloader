@@ -29,7 +29,7 @@ from exportify_downloader.launcher.config import (
 
 
 # Set this to a YouTube Music URL if you prefer running the script without passing a URL arg.
-DEFAULT_URL = ""
+DEFAULT_URL = "https://music.youtube.com/watch?v=YHeZDzD5Yos"
 
 
 def parse_args() -> argparse.Namespace:

@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shutil
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -13,7 +15,7 @@ DEFAULT_COOKIES_FILENAME = "music youtube cookies.txt"
 
 DEFAULTS: Dict[str, Any] = {
     "CsvPath": "",
-    "CsvFolder": "./exportify.app",
+    "CsvFolder": "./playlists",
     "DurationTolerance": 10,
     "SearchResults": 6,
     "DownloadEnabled": True,
@@ -27,6 +29,7 @@ DEFAULTS: Dict[str, Any] = {
     "IdOrder": "priority",
     "CookiesFromBrowser": "",
     "CookiesFile": "",
+    "FfmpegPath": "",
 }
 
 
@@ -55,6 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--cookies-from-browser", "--CookiesFromBrowser", default=None)
     parser.add_argument("--cookies-file", "--CookiesFile", default=None)
+    parser.add_argument("--ffmpeg-path", "--FfmpegPath", default=None, help="Folder containing ffmpeg and ffprobe.")
     return parser
 
 
@@ -99,6 +103,26 @@ def resolve_cookies_file(script_dir: Path, settings: Dict[str, Any]) -> Optional
     return path
 
 
+def setup_ffmpeg(script_dir: Path, settings: Dict[str, Any]) -> None:
+    """Put FfmpegPath (if set) first on PATH, then check ffmpeg and ffprobe are findable. Raises RuntimeError."""
+    value = str(settings.get("FfmpegPath") or "").strip()
+    if value:
+        folder = resolve_input_path(script_dir, value)
+        if folder.is_file():
+            folder = folder.parent
+        if not folder.is_dir():
+            raise RuntimeError(f"FfmpegPath folder not found: {folder}")
+        os.environ["PATH"] = str(folder) + os.pathsep + os.environ.get("PATH", "")
+
+    missing = [name for name in ("ffmpeg", "ffprobe") if shutil.which(name) is None]
+    if missing:
+        where = f"in FfmpegPath ({folder}) or on PATH" if value else "on PATH"
+        raise RuntimeError(
+            f"{' and '.join(missing)} not found {where}. Install ffmpeg (https://www.gyan.dev/ffmpeg/builds/) "
+            'and add its bin folder to PATH, or set "FfmpegPath" in downloader.config.json.'
+        )
+
+
 def _setting_float(settings: Dict[str, Any], key: str) -> float:
     value = settings.get(key)
     if value is None or str(value).strip() == "":
@@ -120,10 +144,11 @@ def ydl_kwargs_from_settings(script_dir: Path, settings: Dict[str, Any]) -> Dict
 
 
 def load_settings(script_dir: Path, config_path_value: str) -> Dict[str, Any]:
-    """Load the config file into settings and apply the default cookies file. Raises RuntimeError."""
+    """Load the config file into settings, apply the default cookies file and set up ffmpeg. Raises RuntimeError."""
     config = load_config(resolve_input_path(script_dir, config_path_value))
     settings = settings_from_config(config)
     apply_default_cookies(settings, script_dir)
+    setup_ffmpeg(script_dir, settings)
     return settings
 
 
@@ -146,6 +171,7 @@ def merged_settings(args: argparse.Namespace, config: Dict[str, Any]) -> Dict[st
         "IdOrder": args.id_order,
         "CookiesFromBrowser": args.cookies_from_browser,
         "CookiesFile": args.cookies_file,
+        "FfmpegPath": args.ffmpeg_path,
     }
 
     for key, value in arg_map.items():

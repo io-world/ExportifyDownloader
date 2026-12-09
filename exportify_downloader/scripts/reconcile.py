@@ -32,7 +32,7 @@ def parse_args() -> argparse.Namespace:
         "csv_path",
         type=Path,
         nargs="?",
-        help="Path to the playlist CSV to update. If omitted, uses the only CSV found in exportify.app.",
+        help="Path to the playlist CSV to update. If omitted, uses the only CSV found in playlists.",
     )
     parser.add_argument(
         "--files-dir",
@@ -49,7 +49,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def discover_csv_path() -> Optional[Path]:
-    search_roots = [Path.cwd() / "exportify.app", Path.cwd()]
+    search_roots = [Path.cwd() / "playlists", Path.cwd()]
     work_candidates: List[Path] = []
     source_candidates: List[Path] = []
     seen = set()
@@ -132,7 +132,7 @@ def main() -> int:
     if csv_path is None:
         print(
             "Could not determine CSV automatically. Pass csv_path explicitly, for example: "
-            r"python -m exportify_downloader.scripts.reconcile .\exportify.app\3_dnb_dance_floor.csv",
+            r"python -m exportify_downloader.scripts.reconcile .\playlists\3_dnb_dance_floor.csv",
             file=sys.stderr,
         )
         return 2

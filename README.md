@@ -2,7 +2,7 @@
 
 Download a Spotify Exportify CSV playlist with yt-dlp using a generated work CSV as the persistent state file.
 
-Get the playlist CSV from https://exportify.app/ and place the exported file in `exportify.app` inside this project.
+Get the playlist CSV from https://exportify.app/ and place the exported file in `playlists` inside this project.
 
 ## Current Features
 
@@ -23,7 +23,7 @@ Get the playlist CSV from https://exportify.app/ and place the exported file in 
 
 ## Source And Work CSV
 
-- Put your raw Exportify CSV in `exportify.app` and treat it as source data.
+- Put your raw Exportify CSV in `playlists` and treat it as source data.
 - On first run, `main.py` creates `<playlist>_work.csv` and sends that file to the downloader.
 - On later runs, source fields are synced into `<playlist>_work.csv` and new rows are appended.
 - Each `_work.csv` row gets a persistent `id` column as the first column; new rows are assigned the next available numeric ID.
@@ -70,7 +70,7 @@ On first run, these columns are appended to the work CSV if missing:
 
 ## Run
 
-Export your playlist CSV from https://exportify.app/, place it in `exportify.app`, and run from this project folder:
+Export your playlist CSV from https://exportify.app/, place it in `playlists`, and run from this project folder:
 
 ```bash
 python main.py
@@ -96,14 +96,14 @@ python main.py --config-path ./downloader.config.json
 Common options:
 
 ```bash
-python main.py --csv-folder ./exportify.app --duration-tolerance 12 --search-results 8
-python main.py --csv-path ./exportify.app/3_dnb_dance_floor.csv --resolve-only
-python main.py --csv-path ./exportify.app/3_dnb_dance_floor.csv --limit 5
-python main.py --csv-path ./exportify.app/3_dnb_dance_floor.csv --sleep-requests 2.0
-python main.py --csv-folder ./exportify.app --force-redownload
-python main.py --csv-folder ./exportify.app --cookies-from-browser edge
-python main.py --csv-folder ./exportify.app --cookies-file "./music youtube cookies.txt"
-python main.py --csv-path ./exportify.app/3_dnb_dance_floor.csv
+python main.py --csv-folder ./playlists --duration-tolerance 12 --search-results 8
+python main.py --csv-path ./playlists/3_dnb_dance_floor.csv --resolve-only
+python main.py --csv-path ./playlists/3_dnb_dance_floor.csv --limit 5
+python main.py --csv-path ./playlists/3_dnb_dance_floor.csv --sleep-requests 2.0
+python main.py --csv-folder ./playlists --force-redownload
+python main.py --csv-folder ./playlists --cookies-from-browser edge
+python main.py --csv-folder ./playlists --cookies-file "./music youtube cookies.txt"
+python main.py --csv-path ./playlists/3_dnb_dance_floor.csv
 ```
 
 Default config currently ships with:
@@ -119,7 +119,7 @@ Default config currently ships with:
 
 ## Metadata Behavior
 
-- Title, artist, album, track, and other tags are written back to audio files using ffmpeg.
+- Title, artist, album, track, and other tags are written back to audio files using ffmpeg. ffmpeg and ffprobe must be on PATH, or set `FfmpegPath` in `downloader.config.json` to their folder; the downloader checks for them at startup.
 - Cover artwork is embedded from sidecar image files (`.jpg`, `.png`, `.webp`) when they already exist next to the audio file. If no sidecar is present, the downloader fetches the best thumbnail URL from YouTube metadata and embeds it directly with ffmpeg. Embedding is best-effort and non-blocking.
 - `artwork_status` in the work CSV is set to `embedded` when artwork is successfully applied.
 - Metadata `track` is set to the persistent work CSV `id` when available.

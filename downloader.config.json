@@ -1,6 +1,6 @@
 {
-  "CsvPath": ".\\exportify.app\\Shambala Sundays\\House_(shambala_sundays).csv",
-  "CsvFolder": ".\\exportify.app\\Shambala Sundays",
+  "CsvPath": ".\\playlists\\wandy\\psychedelic_mid_tempo_forest_bass_(wandy).csv",
+  "CsvFolder": "",
   "DurationTolerance": 10,
   "SearchResults": 6,
   "DownloadEnabled": true,

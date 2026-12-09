@@ -42,7 +42,7 @@ def parse_args() -> argparse.Namespace:
         "csv_path",
         type=Path,
         nargs="?",
-        help="Path to the playlist CSV to use. If omitted, uses the only CSV found in exportify.app.",
+        help="Path to the playlist CSV to use. If omitted, uses the only CSV found in playlists.",
     )
     parser.add_argument(
         "--files-dir",
@@ -84,7 +84,7 @@ def main() -> int:
     if csv_path is None:
         print(
             "Could not determine CSV automatically. Pass csv_path explicitly, for example: "
-            r"python -m exportify_downloader.scripts.reconcile_metadata .\exportify.app\3_dnb_dance_floor.csv",
+            r"python -m exportify_downloader.scripts.reconcile_metadata .\playlists\3_dnb_dance_floor.csv",
             file=sys.stderr,
         )
         return 2

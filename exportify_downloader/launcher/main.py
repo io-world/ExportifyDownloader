@@ -17,6 +17,7 @@ from .config import (
     merged_settings,
     resolve_cookies_file,
     resolve_input_path,
+    setup_ffmpeg,
 )
 from .runner import invoke_csv_download
 
@@ -44,6 +45,8 @@ def main() -> int:
         settings = merged_settings(args, config)
         apply_default_cookies(settings, script_dir)
         resolve_cookies_file(script_dir, settings)
+        if settings["DownloadEnabled"]:
+            setup_ffmpeg(script_dir, settings)
     except RuntimeError as exc:
         print(str(exc), file=sys.stderr)
         return 1
@@ -56,7 +59,7 @@ def main() -> int:
             return 1
         return run_csv(script_dir, resolved_csv_path, settings, 1, 1)
 
-    csv_folder_raw = str(settings.get("CsvFolder", "")).strip() or "./exportify.app"
+    csv_folder_raw = str(settings.get("CsvFolder", "")).strip() or "./playlists"
     resolved_folder = resolve_input_path(script_dir, csv_folder_raw)
     if resolved_folder.is_file():
         if resolved_folder.suffix.lower() != ".csv":
