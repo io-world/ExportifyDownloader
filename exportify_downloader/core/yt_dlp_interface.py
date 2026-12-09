@@ -15,9 +15,6 @@ from .utils import classify_download_error, parse_rate_limit
 AUDIO_EXTENSIONS = {".mp3", ".m4a", ".mp4", ".aac", ".flac", ".wav", ".ogg", ".opus"}
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 
-EXTRACTOR_ARGS = {"youtube": {"player_client": ["android", "web"]}}
-
-
 class RateLimitError(RuntimeError):
     pass
 
@@ -48,7 +45,9 @@ def build_ydl_options(
     options: Dict[str, object] = {
         "quiet": True,
         "no_warnings": True,
-        "extractor_args": EXTRACTOR_ARGS,
+        # Leave player_client at yt-dlp's default: YouTube changes which
+        # clients serve audio, and yt-dlp updates its defaults to match.
+        # Logged-in (cookie) extraction needs deno + yt-dlp-ejs installed.
     }
 
     if cookies_from_browser:

@@ -1,5 +1,7 @@
 # Python package dependencies
 git+https://github.com/yt-dlp/yt-dlp.git
+yt-dlp-ejs  # YouTube JS challenge solver; required for cookie (logged-in) downloads
+deno        # JS runtime yt-dlp uses to run yt-dlp-ejs (installs deno.exe into the venv)
 mutagen  # tools/check_tags.py, tools/bpm_analysis.py
 
 # Optional, only for tools/bpm_analysis.py: librosa essentia anthropic bpm-detector
