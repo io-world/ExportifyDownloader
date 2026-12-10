@@ -20,7 +20,8 @@ pip install librosa essentia mutagen anthropic
 # essentia install can be finicky on some platforms.
 pip install bpm-detector  # https://github.com/libraz/bpm-detector
 
-set ANTHROPIC_API_KEY=your_key_here   (optional; skips the web-research column if unset)
+Put ANTHROPIC_API_KEY=your_key_here in the repo's .env file (optional; skips the
+web-research column if unset). A key set in the shell overrides the file.
 
 USAGE
 -----
@@ -42,6 +43,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from exportify_downloader.core.env_file import load_env_file
+
 INPUT_FOLDER = Path(r"C:\Users\me\OneDrive\Desktop\DJ Music\Randy DJ Music\2. House Garage UK")
 RUN_LOGS_DIR = REPO_ROOT / "run_logs"
 OUTPUT_CSV_PATH = RUN_LOGS_DIR / "bpm_analysis_results.csv"
@@ -274,6 +280,7 @@ def load_done_paths(output_csv: Path) -> Optional[set]:
 
 
 def main() -> int:
+    load_env_file(REPO_ROOT / ".env")
     args = parse_args()
     input_folder: Path = args.input_folder
     output_csv: Path = args.output_csv

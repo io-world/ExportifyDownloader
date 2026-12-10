@@ -31,6 +31,7 @@ from ..core.csv_work_state import (
     read_csv,
     write_csv,
 )
+from ..core.env_file import load_env_file
 from ..core.utils import classify_download_error, first_artist, log, shorten_error_message, utc_now
 from ..core.yt_dlp_interface import RateLimitError, build_ydl_options
 from ..launcher.config import (
@@ -335,6 +336,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     script_dir = Path(__file__).resolve().parents[2]
+    load_env_file(script_dir / ".env")
 
     try:
         settings = settings_from_config(load_config(resolve_input_path(script_dir, args.config_path)))

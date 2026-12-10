@@ -1,4 +1,7 @@
 music youtube cookies.txt
+.env
+.env.*
+!.env.example
 __pycache__/
 *.py[cod]
 run_logs/*
