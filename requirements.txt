@@ -5,6 +5,7 @@ deno        # JS runtime yt-dlp uses to run yt-dlp-ejs (installs deno.exe into t
 mutagen  # tools/check_tags.py, tools/bpm_analysis.py
 
 # Optional, only for tools/bpm_analysis.py: librosa essentia anthropic bpm-detector
+# Optional, only for the AI fallback in tools/ai_track_resolver.py: anthropic
 
 # Note: ffmpeg is required by the downloader but is a system dependency,
 # not a pip package. Install ffmpeg separately and ensure it is on PATH.

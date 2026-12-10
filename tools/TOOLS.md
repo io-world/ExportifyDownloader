@@ -2,6 +2,14 @@
 
 This file explains what each script in this folder does.
 
+## ai_track_resolver.py
+- Second pass for rows the downloader left `unresolved`: `python tools/ai_track_resolver.py`.
+- Picks playlists the same way the downloader does (`CsvPath`, else every CSV in `CsvFolder` from `downloader.config.json`); `--csv-path` / `--csv-folder` override.
+- Per row: searches YouTube Music (songs tab) and YouTube with several query variants, then confirms the artist from the video's own metadata ("Provided to YouTube by … / Track · Artist").
+- If code can't confirm a match, asks Claude (`claude-opus-5-5`, with web search) to pick one; accepted only at confidence ≥ 0.8 and if the video's duration checks out. Needs `pip install anthropic` and `ant auth login` or `ANTHROPIC_API_KEY`; `--no-ai` skips it.
+- Matches are saved as `resolved` with `youtube_url`; run the downloader afterwards to download them. Rows still not found stay `unresolved` with `error_message` starting `ai_track_resolver: no match`.
+- `--dry-run` prints matches without writing; `--limit N` stops after N rows. Stops cleanly on a YouTube rate limit.
+
 ## bpm_analysis.py
 - Runs BPM analysis on MP3 files in a folder.
 - Uses multiple sources for tempo estimation:
