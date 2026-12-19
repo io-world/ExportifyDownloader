@@ -1,0 +1,121 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { Link } from 'react-router'
+import { api, coverUrl, type PlaylistWithTracks, type Track } from '../api'
+import { FixTrackDialog, type FixTarget } from '../components/FixTrackDialog'
+import { StatusBadge } from '../components/StatusBadge'
+import { useJobs, useStartJobs } from '../jobs'
+
+const REASONS: Partial<Record<Track['status'], string>> = {
+  missing: 'Marked as downloaded, but the file is gone. The next download gets it again.',
+  retry: 'YouTube was limiting requests or the network failed. The next download tries again.',
+}
+
+export function AttentionPage() {
+  const { data, error, isPending } = useQuery({ queryKey: ['library', 'attention'], queryFn: api.attention })
+  const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings })
+  const { busy } = useJobs()
+  const start = useStartJobs()
+  const queryClient = useQueryClient()
+  const [fixing, setFixing] = useState<FixTarget | null>(null)
+  const retry = useMutation({
+    mutationFn: ({ playlistId, track }: FixTarget) => api.updateTrack(playlistId, track.key, { action: 'retry' }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['library'] }),
+  })
+
+  if (isPending) return <p className="notice">Loading...</p>
+  if (error) return <p className="notice error-text">{error.message}</p>
+
+  function matchWithAi(group: PlaylistWithTracks) {
+    const count = group.counts.unresolved ?? 0
+    const message = `Use AI on ${count} unmatched tracks in "${group.name}"? Tracks that can't be matched for free are sent to Claude, which spends your Anthropic API credit.`
+    if (window.confirm(message)) start.mutate({ kind: 'match_ai', ids: [group.id] })
+  }
+
+  const problem = start.error ?? retry.error
+  return (
+    <>
+      <header className="page-header">
+        <div>
+          <h1>Needs attention</h1>
+          <p className="muted">Tracks that couldn't be matched or downloaded.</p>
+        </div>
+      </header>
+      {data.length === 0 && <p className="notice">Nothing to fix. Every track that was tried has downloaded.</p>}
+      {busy && <p className="notice">A job is running, so tracks can't be changed until it finishes or is stopped.</p>}
+      {problem && (
+        <p className="error-text" role="alert">
+          {problem.message}
+        </p>
+      )}
+      {data.map((group) => (
+        <section key={group.id}>
+          <div className="section-header">
+            <h2>
+              <Link to={`/playlist/${group.id}`}>{group.name}</Link> <span className="muted">({group.attention})</span>
+            </h2>
+            {(group.counts.unresolved ?? 0) > 0 && (
+              <div className="button-row">
+                <button
+                  type="button"
+                  className="button"
+                  disabled={start.isPending}
+                  onClick={() => start.mutate({ kind: 'match', ids: [group.id] })}
+                >
+                  Find matches automatically
+                </button>
+                <button
+                  type="button"
+                  className="button"
+                  disabled={start.isPending || !settings.data?.aiKeySet}
+                  title={settings.data && !settings.data.aiKeySet ? 'Add ANTHROPIC_API_KEY to the .env file first' : undefined}
+                  onClick={() => matchWithAi(group)}
+                >
+                  Use AI
+                </button>
+              </div>
+            )}
+          </div>
+          <div className="attention-grid">
+            {group.tracks.map((track) => (
+              <article key={track.key} className="attention-card">
+                {track.image ? <img src={coverUrl(track.image)} alt="" loading="lazy" /> : <span />}
+                <div>
+                  <h3>{track.title}</h3>
+                  <p className="artist">{track.artist}</p>
+                  <StatusBadge status={track.status} />
+                  <p className="reason" title={track.error}>
+                    {REASONS[track.status] ?? track.error}
+                  </p>
+                  <div className="button-row">
+                    <button
+                      type="button"
+                      className="button"
+                      aria-label={`Choose a match for ${track.title}`}
+                      onClick={() => setFixing({ playlistId: group.id, track })}
+                    >
+                      Choose match
+                    </button>
+                    {(track.status === 'error' || track.status === 'unresolved') && (
+                      <button
+                        type="button"
+                        className="button quiet"
+                        aria-label={`Try ${track.title} again`}
+                        title="Clears the problem so the next download searches for it again"
+                        disabled={busy || retry.isPending}
+                        onClick={() => retry.mutate({ playlistId: group.id, track })}
+                      >
+                        Try again
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      ))}
+      {fixing && <FixTrackDialog target={fixing} onClose={() => setFixing(null)} />}
+    </>
+  )
+}

@@ -46,6 +46,7 @@ On first run, these columns are appended to the work CSV if missing:
 - output_file
 - attempted_at
 - error_message
+- in_playlist: `no` when the song is no longer in the source CSV. The downloader and the other tools skip these rows.
 
 `download_status` values:
 
@@ -67,6 +68,20 @@ On first run, these columns are appended to the work CSV if missing:
 - `sp:<spotify_track_id>` when Track URI includes a Spotify track ID.
 - `fp:<hash>` fallback when Track URI is missing.
 - `#2`, `#3`, and so on for duplicate rows with the same base identity.
+
+## Web App
+
+Double-click `start_app.bat`. It starts a small server on this PC only and opens http://127.0.0.1:8765 in your browser. Close the window to stop it, along with any download it started.
+
+- **Playlists**: every CSV in `playlists` and its subfolders (folders starting with `_` are ignored). Open one to search, filter and play its tracks.
+- **Add playlists** (on the Playlists page): choose or drop Exportify CSVs, or its Export All zip. You see what's new and what was removed before anything is saved, and the old CSVs are copied to `run_logs/csv_backup_*` first. Songs no longer in a playlist keep their row and MP3, are labelled, and aren't downloaded.
+- **Needs attention**: unmatched and failed tracks. Pick a match, try again, or run the resolver with or without AI.
+- **Downloads**: current job, queue, live log and Stop. Logs are saved in `run_logs/app_*.txt`.
+- **Settings**: edits `downloader.config.json`.
+
+Tracks can't be changed while the app is running a job. It can't see runs started with `run.bat` or the command line, so don't change tracks in the app during one of those.
+
+The first start builds the front end and needs Node.js 22.22 or newer. After changing anything in `frontend/`, run `npm run build` there. For live reload, run `python -m exportify_downloader.web.app --dev --no-browser` and, in `frontend/`, `npm run dev`.
 
 ## Run
 
@@ -140,6 +155,9 @@ Default config currently ships with:
 - `exportify_downloader/launcher/`: Packaged launcher config, runner, and main orchestration.
 - `exportify_downloader/core/`: Packaged downloader, matcher, CSV state, metadata, yt-dlp, and utility logic.
 - `exportify_downloader/scripts/`: Packaged maintenance script implementations.
+- `exportify_downloader/web/`: Local server for the web app.
+- `frontend/`: React front end.
+- `start_app.bat`: Starts the web app.
 - `downloader.config.json`: Default tuning values used by the Python launcher.
 - `music youtube cookies.txt`: Optional cookies file used automatically when present.
 

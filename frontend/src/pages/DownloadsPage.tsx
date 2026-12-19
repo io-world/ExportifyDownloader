@@ -1,0 +1,103 @@
+import { useMutation } from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
+import { Link } from 'react-router'
+import { api, type FinishedJob } from '../api'
+import { useJobs } from '../jobs'
+
+const RESULTS: Record<FinishedJob['result'], string> = {
+  finished: 'Finished',
+  stopped: 'Stopped',
+  limited: 'Stopped early',
+  failed: 'Failed',
+}
+
+export function DownloadsPage() {
+  const { active, queue, finished, lines, stopping } = useJobs()
+  const stop = useMutation({ mutationFn: api.stopJobs })
+  const log = useRef<HTMLPreElement>(null)
+  const follow = useRef(true)
+
+  useEffect(() => {
+    if (log.current && follow.current) log.current.scrollTop = log.current.scrollHeight
+  }, [lines])
+
+  return (
+    <>
+      <header className="page-header">
+        <div>
+          <h1>Downloads</h1>
+          <p className="muted">One playlist runs at a time. Pauses between tracks are normal.</p>
+        </div>
+        {active && (
+          <button
+            type="button"
+            className="button danger"
+            disabled={stopping || stop.isPending}
+            onClick={() => stop.mutate()}
+          >
+            {stopping ? 'Stopping...' : queue.length ? 'Stop and clear queue' : 'Stop'}
+          </button>
+        )}
+      </header>
+      {stop.error && <p className="error-text">{stop.error.message}</p>}
+
+      {active ? (
+        <section className="now-running">
+          <p className="muted">{active.label}</p>
+          <h2>{active.name}</h2>
+          <p>{active.current || 'Starting...'}</p>
+          <p className="muted">
+            {active.done} {active.kind === 'download' ? 'done' : 'matched'}, {active.problems} with problems
+          </p>
+        </section>
+      ) : (
+        <p className="notice">
+          Nothing is running. <Link to="/">Pick a playlist</Link> and press Download.
+        </p>
+      )}
+
+      {queue.length > 0 && (
+        <section>
+          <h2>Up next</h2>
+          <ol>
+            {queue.map((job) => (
+              <li key={job.id}>
+                {job.name} <span className="muted">({job.label})</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+
+      {finished.length > 0 && (
+        <section>
+          <h2>Finished since the app started</h2>
+          <ul className="finished">
+            {finished.map((job) => (
+              <li key={job.id}>
+                <strong>{job.name}</strong> ({job.label}): {RESULTS[job.result]}. {job.done}{' '}
+                {job.kind === 'download' ? 'done' : 'matched'}, {job.problems} with problems.{' '}
+                {job.result !== 'stopped' && job.note}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section>
+        <h2>Log</h2>
+        <pre
+          ref={log}
+          className="log"
+          tabIndex={0}
+          aria-label="Download log"
+          onScroll={({ currentTarget: box }) => {
+            follow.current = box.scrollHeight - box.scrollTop - box.clientHeight < 40
+          }}
+        >
+          {lines.length ? lines.map((line) => line.text).join('\n') : 'The log appears here when something runs.'}
+        </pre>
+      </section>
+    </>
+  )
+}

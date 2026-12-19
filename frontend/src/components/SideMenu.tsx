@@ -1,0 +1,63 @@
+import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { NavLink } from 'react-router'
+import { api } from '../api'
+import { useJobs } from '../jobs'
+import { Icon, type IconName } from './Icon'
+
+const LINKS: { to: string; label: string; icon: IconName }[] = [
+  { to: '/', label: 'Playlists', icon: 'grid' },
+  { to: '/attention', label: 'Needs attention', icon: 'alert' },
+  { to: '/downloads', label: 'Downloads', icon: 'download' },
+  { to: '/settings', label: 'Settings', icon: 'settings' },
+]
+
+export function SideMenu() {
+  const [open, setOpen] = useState(false)
+  const { active, queue, connected } = useJobs()
+  const playlists = useQuery({ queryKey: ['library', 'playlists'], queryFn: api.playlists })
+  const attention = playlists.data?.reduce((sum, playlist) => sum + playlist.attention, 0) ?? 0
+
+  return (
+    <>
+      <button
+        type="button"
+        className="menu-toggle"
+        aria-expanded={open}
+        aria-controls="side-menu"
+        aria-label={open ? 'Close menu' : 'Open menu'}
+        onClick={() => setOpen(!open)}
+      >
+        <Icon name={open ? 'close' : 'menu'} />
+      </button>
+      {open && <div className="menu-backdrop" onClick={() => setOpen(false)} />}
+      <aside id="side-menu" className={open ? 'side-menu open' : 'side-menu'}>
+        <p className="brand">
+          <img src="/icon.svg" alt="" width="32" height="32" /> Crate
+        </p>
+        <nav aria-label="Main menu">
+          {LINKS.map((link) => (
+            <NavLink key={link.to} to={link.to} end={link.to === '/'} onClick={() => setOpen(false)}>
+              <Icon name={link.icon} />
+              <span>{link.label}</span>
+              {link.to === '/attention' && attention > 0 && <span className="menu-count">{attention}</span>}
+              {link.to === '/downloads' && active && <span className="menu-running">Running</span>}
+            </NavLink>
+          ))}
+        </nav>
+        {!connected && (
+          <p className="menu-status error-text" role="status">
+            Not connected. Check that the start_app window is still open.
+          </p>
+        )}
+        {connected && active && (
+          <div className="menu-status">
+            <strong>{active.name}</strong>
+            <span>{active.current || 'Starting...'}</span>
+            {queue.length > 0 && <span>{queue.length} more in the queue</span>}
+          </div>
+        )}
+      </aside>
+    </>
+  )
+}

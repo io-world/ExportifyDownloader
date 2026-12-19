@@ -7,3 +7,5 @@ __pycache__/
 run_logs/*
 tools/url_downloads/*
 !tools/url_downloads/.gitkeep
+frontend/node_modules/
+frontend/dist/

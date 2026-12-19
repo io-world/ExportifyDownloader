@@ -18,6 +18,7 @@ from ..core.csv_work_state import (
     STATUS_RESOLVED,
     STATUS_RETRY,
     STATUS_UNRESOLVED,
+    is_removed,
     playlist_stem,
     read_csv,
     work_csv_path_for,
@@ -127,6 +128,7 @@ def count_completed_rows(csv_path: Path) -> CsvCompletionReport:
     fieldnames, rows = read_csv(csv_path)
     if not fieldnames:
         raise RuntimeError(f"CSV appears empty or invalid: {csv_path}")
+    rows = [row for row in rows if not is_removed(row)]
 
     completed_rows = 0
     downloaded_rows = 0
@@ -178,7 +180,7 @@ def collect_missing_rows(csv_paths: List[Path]) -> Tuple[List[str], List[Dict[st
         target_folder = str((csv_path.parent / playlist_stem(csv_path)).resolve())
         for row in rows:
             normalized_row = {key: value or "" for key, value in row.items()}
-            if row_has_downloaded_file(normalized_row):
+            if is_removed(normalized_row) or row_has_downloaded_file(normalized_row):
                 continue
 
             normalized_row[OUTPUT_FOLDER_COLUMN] = target_folder

@@ -27,6 +27,7 @@ from yt_dlp.utils import DownloadError
 from ..core.csv_work_state import (
     STATUS_RESOLVED,
     STATUS_UNRESOLVED,
+    is_removed,
     prepare_work_csv,
     read_csv,
     write_csv,
@@ -416,7 +417,10 @@ def main() -> int:
     stopped = False
     for csv_file in csvs:
         fieldnames, rows = read_csv(csv_file)
-        pending = [r for r in rows if (r.get("download_status") or "").strip().lower() == STATUS_UNRESOLVED]
+        pending = [
+            r for r in rows
+            if (r.get("download_status") or "").strip().lower() == STATUS_UNRESOLVED and not is_removed(r)
+        ]
         log(f"\n== {csv_file.name}: {len(pending)} unresolved")
         for row in pending:
             if args.limit and processed >= args.limit:

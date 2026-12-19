@@ -24,6 +24,7 @@ from .csv_work_state import (
     ensure_row_ids,
     ensure_row_keys,
     ensure_tracking_columns,
+    is_removed,
     playlist_stem,
     read_csv,
     write_csv,
@@ -318,6 +319,11 @@ def main() -> int:
         row = rows[row_index]
         if args.limit and processed >= args.limit:
             break
+
+        if is_removed(row):
+            skipped += 1
+            log(f"[{idx}] skip: no longer in playlist")
+            continue
 
         status = (row.get("download_status") or "").strip().lower()
         saved_resolution = has_saved_resolution(row)

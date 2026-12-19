@@ -1,0 +1,213 @@
+"""Run the existing command-line tools one at a time and keep a live log."""
+
+from __future__ import annotations
+
+import datetime as dt
+import os
+import re
+import subprocess
+import sys
+import threading
+from collections import deque
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Deque, Dict, Iterator, List, Optional
+
+from ..core.downloader import EXIT_STOPPED_EARLY
+
+RESOLVER_STOPPED = 2
+# Kept in the log file but too noisy for the live log.
+HIDDEN_LINES = re.compile(r"\[\d+\] skip: (?:already downloaded|no longer in playlist)|\[download\]\s+[\d.]+% of .* ETA ")
+JOB_LABELS = {"download": "Download", "match": "Find matches", "match_ai": "Find matches with AI"}
+RATE_LIMIT_NOTE = "Stopped early: YouTube is limiting requests or the network is down. Try again later."
+
+
+class JobsBusy(Exception):
+    pass
+
+
+class JobManager:
+    def __init__(self, root: Path, config_path: Path, log_dir: Path) -> None:
+        self.root = root
+        self.config_path = config_path
+        self.log_dir = log_dir
+        self._lock = threading.RLock()
+        self._queue: List[Dict[str, Any]] = []
+        self._active: Optional[Dict[str, Any]] = None
+        self._process: Optional["subprocess.Popen[str]"] = None
+        self._stopping = False
+        self._finished: Deque[Dict[str, Any]] = deque(maxlen=20)
+        self._lines: Deque[Dict[str, Any]] = deque(maxlen=2000)
+        self._line_number = 0
+        self._next_id = 1
+        self.version = 0
+
+    @property
+    def busy(self) -> bool:
+        return self._active is not None or bool(self._queue)
+
+    @contextmanager
+    def idle(self) -> Iterator[None]:
+        """Hold off new jobs while a CSV is edited. Raises JobsBusy if one is running."""
+        with self._lock:
+            if self.busy:
+                raise JobsBusy()
+            yield
+
+    def add(self, kind: str, playlist_id: str, name: str, csv_path: Path, limit: int = 0) -> None:
+        with self._lock:
+            waiting = [self._active, *self._queue]
+            if any(j and j["kind"] == kind and j["playlistId"] == playlist_id for j in waiting):
+                return
+            self._queue.append(
+                {
+                    "id": self._next_id,
+                    "kind": kind,
+                    "label": JOB_LABELS[kind],
+                    "playlistId": playlist_id,
+                    "name": name,
+                    "csv": csv_path,
+                    "limit": limit,
+                    "current": "",
+                    "done": 0,
+                    "problems": 0,
+                }
+            )
+            self._next_id += 1
+            self.version += 1
+            if self._active is None:
+                self._start_next()
+
+    def stop(self) -> None:
+        with self._lock:
+            self._queue.clear()
+            self.version += 1
+            if self._active is None:
+                return
+            self._stopping = True
+            process = self._process
+        if process is not None:
+            self._kill(process)
+        # Otherwise the job is still starting; _run sees _stopping and ends it.
+
+    @staticmethod
+    def _kill(process: "subprocess.Popen[str]") -> None:
+        # main.py starts a child process, so end the whole tree.
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, check=False)
+        else:
+            process.terminate()
+
+    def snapshot(self, after_line: int) -> Dict[str, Any]:
+        with self._lock:
+            return {
+                "active": self._public(self._active),
+                "queue": [self._public(job) for job in self._queue],
+                "finished": list(self._finished)[::-1],
+                "lines": [line for line in self._lines if line["n"] > after_line],
+                "stopping": self._stopping,
+            }
+
+    @staticmethod
+    def _public(job: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        return None if job is None else {k: v for k, v in job.items() if k not in {"csv", "limit"}}
+
+    def _command(self, job: Dict[str, Any]) -> List[str]:
+        script = "main.py" if job["kind"] == "download" else "tools/ai_track_resolver.py"
+        command = [sys.executable, "-u", script, "--config-path", str(self.config_path), "--csv-path", str(job["csv"])]
+        if job["kind"] == "match":
+            command.append("--no-ai")
+        if job["limit"]:
+            command += ["--limit", str(job["limit"])]
+        return command
+
+    def _start_next(self) -> None:
+        """Caller holds the lock."""
+        if not self._queue:
+            return
+        job = self._active = self._queue.pop(0)
+        self._stopping = False
+        threading.Thread(target=self._run, args=(job,), daemon=True).start()
+
+    def _run(self, job: Dict[str, Any]) -> None:
+        code = 1
+        self._log(f"--- {job['label']}: {job['name']} ---")
+        try:
+            self.log_dir.mkdir(parents=True, exist_ok=True)
+            stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
+            env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+            with (self.log_dir / f"app_{stamp}_{job['id']}.txt").open("w", encoding="utf-8") as log_file:
+                with self._lock:
+                    if self._stopping:
+                        return
+                    process = self._process = subprocess.Popen(
+                        self._command(job),
+                        cwd=self.root,
+                        env=env,
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                    )
+                assert process.stdout is not None
+                for raw in process.stdout:
+                    log_file.write(raw)
+                    log_file.flush()
+                    self._handle_line(job, raw.rstrip())
+                code = process.wait()
+        except Exception as exc:  # noqa: BLE001 - a failed job must not block the queue
+            self._log(f"Could not run this job: {exc}")
+        finally:
+            self._finish(job, code)
+
+    def _finish(self, job: Dict[str, Any], code: int) -> None:
+        limited = code == (EXIT_STOPPED_EARLY if job["kind"] == "download" else RESOLVER_STOPPED)
+        with self._lock:
+            if self._stopping:
+                result, note = "stopped", "Stopped by you."
+            elif code == 0:
+                result, note = "finished", ""
+            elif limited:
+                result, note = "limited", RATE_LIMIT_NOTE
+                self._queue.clear()
+            else:
+                result, note = "failed", "This job failed. The log has the details."
+            self._log(note or "Finished.")
+            self._finished.append({**(self._public(job) or {}), "result": result, "note": note})
+            self._active = None
+            self._process = None
+            self._stopping = False
+            self.version += 1
+            self._start_next()
+
+    def _handle_line(self, job: Dict[str, Any], line: str) -> None:
+        if not line.strip() or HIDDEN_LINES.match(line):
+            return
+        body = re.sub(r"^\[\d+\]\s*", "", line)
+        with self._lock:
+            if job["kind"] == "download":
+                current = re.match(
+                    r"(?:checking|downloading|using saved resolution|retrying saved resolution): (.+?)(?: <- .*)?$",
+                    body,
+                )
+                if current:
+                    job["current"] = current.group(1)
+                elif body.startswith("downloaded: ") or body.startswith("resolved: "):
+                    job["done"] += 1
+                elif re.match(r"(unresolved|error|rate-limited|network error): ", body):
+                    job["problems"] += 1
+            elif re.match(r"\[\d+\] ", line):
+                job["current"] = body
+            elif line.startswith("    resolved ["):
+                job["done"] += 1
+            elif line.startswith("    still unresolved"):
+                job["problems"] += 1
+            self._log(line)
+
+    def _log(self, line: str) -> None:
+        with self._lock:
+            self._line_number += 1
+            self._lines.append({"n": self._line_number, "text": line})
+            self.version += 1

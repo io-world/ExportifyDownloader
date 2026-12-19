@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import time
 from pathlib import Path
 from typing import Dict, List, Tuple
 
@@ -12,6 +13,8 @@ from .utils import extract_spotify_track_id, normalize_text
 
 ID_COLUMN = "id"
 OUTPUT_FOLDER_COLUMN = "output_folder"
+# "no" when the song is no longer in the source CSV; empty otherwise.
+IN_PLAYLIST_COLUMN = "in_playlist"
 
 STATUS_RESOLVED = "resolved"
 STATUS_DOWNLOADED = "downloaded"
@@ -33,6 +36,11 @@ TRACKING_COLUMNS = [
 ]
 
 
+def is_removed(row: Dict[str, str]) -> bool:
+    """True when the song was taken out of the playlist after an earlier export."""
+    return (row.get(IN_PLAYLIST_COLUMN) or "").strip().lower() == "no"
+
+
 def read_csv(path: Path) -> Tuple[List[str], List[Dict[str, str]]]:
     with path.open("r", newline="", encoding="utf-8-sig") as f:
         reader = csv.DictReader(f)
@@ -43,13 +51,25 @@ def read_csv(path: Path) -> Tuple[List[str], List[Dict[str, str]]]:
     return fieldnames, rows
 
 
+def replace_with_retry(temp_path: Path, path: Path, attempts: int = 20) -> None:
+    """Windows refuses to replace a file another process (web app, OneDrive) has open; wait for it."""
+    for attempt in range(attempts):
+        try:
+            temp_path.replace(path)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.1)
+
+
 def write_csv(path: Path, fieldnames: List[str], rows: List[Dict[str, str]]) -> None:
     temp_path = path.with_suffix(path.suffix + ".tmp")
     with temp_path.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames, quoting=csv.QUOTE_MINIMAL)
         writer.writeheader()
         writer.writerows(rows)
-    temp_path.replace(path)
+    replace_with_retry(temp_path, path)
 
 
 def row_key_base(row: Dict[str, str]) -> str:
@@ -199,6 +219,11 @@ def prepare_work_csv(source_csv_path: Path) -> Path:
         new_row[ROW_KEY_COLUMN] = key
         work_rows.append(new_row)
         added += 1
+
+    if IN_PLAYLIST_COLUMN not in work_fieldnames:
+        work_fieldnames.append(IN_PLAYLIST_COLUMN)
+    for row in work_rows:
+        row[IN_PLAYLIST_COLUMN] = "" if row[ROW_KEY_COLUMN] in source_keyed else "no"
 
     ensure_row_ids(work_rows)
     ensure_all_columns(work_rows, work_fieldnames)
