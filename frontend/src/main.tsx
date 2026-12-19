@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, Route, Routes } from 'react-router'
+import { LibraryGate } from './components/LibraryGate'
 import { PlayerBar } from './components/PlayerBar'
 import { SideMenu } from './components/SideMenu'
 import { JobsProvider } from './jobs'
@@ -24,21 +25,23 @@ createRoot(document.getElementById('root')!).render(
             <div className="layout">
               <SideMenu />
               <main className="content">
-                <Routes>
-                  <Route path="/" element={<PlaylistsPage />} />
-                  <Route path="/playlist/:id" element={<PlaylistPage />} />
-                  <Route path="/attention" element={<AttentionPage />} />
-                  <Route path="/downloads" element={<DownloadsPage />} />
-                  <Route path="/settings" element={<SettingsPage />} />
-                  <Route
-                    path="*"
-                    element={
-                      <p className="notice">
-                        Page not found. <Link to="/">Go to your playlists</Link>
-                      </p>
-                    }
-                  />
-                </Routes>
+                <LibraryGate>
+                  <Routes>
+                    <Route path="/" element={<PlaylistsPage />} />
+                    <Route path="/playlist/:id" element={<PlaylistPage />} />
+                    <Route path="/attention" element={<AttentionPage />} />
+                    <Route path="/downloads" element={<DownloadsPage />} />
+                    <Route path="/settings" element={<SettingsPage />} />
+                    <Route
+                      path="*"
+                      element={
+                        <p className="notice">
+                          Page not found. <Link to="/">Go to your playlists</Link>
+                        </p>
+                      }
+                    />
+                  </Routes>
+                </LibraryGate>
               </main>
             </div>
             <PlayerBar />

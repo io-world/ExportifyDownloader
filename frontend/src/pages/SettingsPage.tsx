@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { api, type SettingsValues } from '../api'
+import { LibrarySection } from '../components/LibrarySection'
 
 interface FieldInfo {
   key: string
@@ -102,13 +103,7 @@ const ADVANCED: FieldInfo[] = [
     type: 'text',
   },
   { key: 'FfmpegPath', label: 'FFmpeg folder', hint: 'Leave empty to use the installed one.', type: 'text' },
-  { key: 'CsvPath', label: 'Single playlist for run.bat', hint: 'Not used by this app.', type: 'text' },
-  {
-    key: 'CsvFolder',
-    label: 'Playlist folder for run.bat',
-    hint: 'Used when the single playlist is empty. Not used by this app.',
-    type: 'text',
-  },
+  { key: 'Playlist', label: 'Playlist for run.bat', hint: 'Not used by this app.', type: 'select' },
   {
     key: 'ForceRedownload',
     label: 'Redo tracks that are already downloaded',
@@ -119,7 +114,7 @@ const ADVANCED: FieldInfo[] = [
 
 const FIELDS = [...MAIN, ...ADVANCED]
 
-/** The values this project ships with. File, folder and cookie settings are personal, so they're left out. */
+/** The values this project ships with. Playlist, folder and cookie settings are personal, so they're left out. */
 const DEFAULTS: SettingsValues = {
   DownloadEnabled: true,
   Limit: 0,
@@ -136,12 +131,18 @@ const DEFAULTS: SettingsValues = {
 
 export function SettingsPage() {
   const { data, error, isPending } = useQuery({ queryKey: ['settings'], queryFn: api.settings })
-  if (isPending) return <p className="notice">Loading settings...</p>
+  const playlists = useQuery({ queryKey: ['library', 'playlists'], queryFn: api.playlists })
+  if (isPending || playlists.isPending) return <p className="notice">Loading settings...</p>
   if (error) return <p className="notice error-text">{error.message}</p>
-  return <SettingsForm initial={data.settings} />
+  return (
+    <>
+      <SettingsForm initial={data.settings} playlists={(playlists.data ?? []).map((playlist) => playlist.label)} />
+      <LibrarySection />
+    </>
+  )
 }
 
-function SettingsForm({ initial }: { initial: SettingsValues }) {
+function SettingsForm({ initial, playlists }: { initial: SettingsValues; playlists: string[] }) {
   // Numbers stay as typed text until saving, so a field can be cleared while editing.
   const [draft, setDraft] = useState<SettingsValues>(initial)
   const [restored, setRestored] = useState(false)
@@ -175,7 +176,7 @@ function SettingsForm({ initial }: { initial: SettingsValues }) {
   let message = ''
   if (save.error) message = save.error.message
   else if (save.isSuccess) message = 'Settings saved.'
-  else if (restored) message = 'Defaults filled in. Press Save settings to keep them. File, folder and cookie settings were not changed.'
+  else if (restored) message = 'Defaults filled in. Press Save settings to keep them. Playlist, folder and cookie settings were not changed.'
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -197,9 +198,14 @@ function SettingsForm({ initial }: { initial: SettingsValues }) {
         />
       )
     } else if (field.type === 'select') {
+      let options = field.options ?? {}
+      if (field.key === 'Playlist') {
+        const names = value && !playlists.includes(String(value)) ? [String(value), ...playlists] : playlists
+        options = { '': 'All playlists', ...Object.fromEntries(names.map((name) => [name, name.replaceAll('_', ' ')])) }
+      }
       control = (
         <select {...shared} value={String(value)} onChange={(event) => change(field.key, event.target.value)}>
-          {Object.entries(field.options ?? {}).map(([key, label]) => (
+          {Object.entries(options).map(([key, label]) => (
             <option key={key} value={key}>
               {label}
             </option>

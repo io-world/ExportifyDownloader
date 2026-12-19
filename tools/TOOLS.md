@@ -4,7 +4,7 @@ This file explains what each script in this folder does.
 
 ## ai_track_resolver.py
 - Second pass for rows the downloader left `unresolved`: `python tools/ai_track_resolver.py`.
-- Picks playlists the same way the downloader does (`CsvPath`, else every CSV in `CsvFolder` from `downloader.config.json`); `--csv-path` / `--csv-folder` override.
+- Picks playlists the same way the downloader does (`Playlist` in `downloader.config.json`, or all of them when it's empty); `--playlist "<name>"` (repeatable) and `--all` override.
 - Per row: searches YouTube Music (songs tab) and YouTube with several query variants (top 10 each), then confirms the artist from the video's own metadata ("Provided to YouTube by … / Track · Artist").
 - If no official/Topic upload confirms, it accepts an "Artist - Title" upload (e.g. a label channel) whose title names the lead artist and track, has no remix/live/sped-up words the track lacks, and whose duration is within 3 s.
 - If code can't confirm a match, asks Claude (`claude-opus-5-5`, with web search) to pick one; accepted only at confidence ≥ 0.8 and if the video's duration checks out. Needs `pip install anthropic` and `ant auth login` or `ANTHROPIC_API_KEY`; `--no-ai` skips it.
@@ -45,26 +45,14 @@ This file explains what each script in this folder does.
 - Prints missing files and writes a CSV report to `run_logs/find_new_tracks_<timestamp>.csv` by default.
 
 ## playlist_download_report.py
-- Summarizes row statuses and completion counts across playlist CSVs.
-- Writes one CSV containing each track whose recorded audio file is missing, with an `output_folder` column for its original playlist destination.
-- The downloader honors `output_folder`, so the exported rows can be processed together without moving tracks into one shared playlist folder.
-- Errors are cleared in the exported rows so those tracks are eligible for another attempt; source/work CSVs are not modified.
-- Prefers sibling `_work.csv` files when both source and work CSVs are present.
+- Summarizes statuses and completion for every playlist in the library, or the ones named with `--playlist`.
+- Writes a CSV of each track without an MP3, with an `output_folder` column. The library is not changed.
 - Defaults to writing `run_logs/playlist_download_report_<timestamp>.csv`; use `--csv-out` to choose another path.
 
 ## download_missing_tracks.py
-- Downloads tracks from a playlist download report CSV created by `playlist_download_report.py`.
-- Uses the normal downloader settings from `downloader.config.json` and downloads each row into its `output_folder`.
-- Updates download status in the report CSV as tracks are processed.
-- Set `REPORT_CSV_PATH` near the top of the script to choose a default CSV; when left as `None`, the newest `run_logs/playlist_download_report_*.csv` is used.
-- A CSV path passed on the command line takes priority over `REPORT_CSV_PATH`.
-- Example: `python tools/download_missing_tracks.py run_logs/playlist_download_report_YYYYMMDD_HHMMSS.csv`.
+- Downloads every track without an MP3, including ones that failed for good before. Same as `python main.py --all --retry-errors`.
+- Use `--playlist "<name>"` (repeatable) for some playlists only.
 
-## CSV reconciliation
-- Reconciles audio files on disk with matching playlist CSV rows and restores output paths without downloading.
-- Run with `python -m exportify_downloader.scripts.reconcile <csv-path>`.
-- Use `python -m exportify_downloader.scripts.reconcile_metadata <csv-path>` to refresh tags and artwork for existing files. Existing embedded art is kept unless `--refresh-art` is passed.
-
-## url_downloads/
-- Output folder used by `download_youtube_music_url.py` for downloaded tracks.
-- Created/populated as needed. Downloaded files here are git-ignored.
+## Finding files and refreshing tags
+- `python -m exportify_downloader.scripts.reconcile` finds MP3s that were moved or renamed and reconnects them. Unclear ones go to "Files to review" in the app. No audio file is changed.
+- `python -m exportify_downloader.scripts.reconcile_metadata "<playlist>"` rewrites tags and fills in missing artwork for downloaded MP3s. Existing embedded art is kept unless `--refresh-art` is passed.

@@ -86,7 +86,7 @@ export function FixTrackDialog({ target, onClose }: { target: FixTarget; onClose
           </a>
         </p>
       )}
-      {busy && <p className="notice">You can choose a match once the current job finishes or is stopped.</p>}
+      {busy && <p className="notice">A job is running, so searching is off until it finishes. You can still paste a link below.</p>}
 
       <form onSubmit={submitSearch}>
         <label htmlFor="fix-search">Search YouTube</label>
@@ -117,7 +117,7 @@ export function FixTrackDialog({ target, onClose }: { target: FixTarget; onClose
               type="button"
               className="button"
               aria-label={`Use ${result.title}`}
-              disabled={busy || save.isPending}
+              disabled={save.isPending}
               onClick={() => save.mutate(result)}
             >
               Use this
@@ -137,7 +137,7 @@ export function FixTrackDialog({ target, onClose }: { target: FixTarget; onClose
             onChange={(event) => setLink(event.target.value)}
             required
           />
-          <button type="submit" className="button" disabled={busy || save.isPending}>
+          <button type="submit" className="button" disabled={save.isPending}>
             Use link
           </button>
         </div>

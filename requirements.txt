@@ -12,3 +12,4 @@ mutagen  # tools/check_tags.py, tools/bpm_analysis.py
 
 fastapi  # local server for the web app (start_app.bat)
 uvicorn
+psycopg[binary]  # talks to the library database (PostgreSQL)

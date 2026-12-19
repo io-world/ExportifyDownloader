@@ -1,32 +1,28 @@
-"""Add or update playlists from Exportify CSV files and "Export All" zips."""
+"""Add or update playlists from Exportify CSV files and "Export All" zips.
+
+An import changes which songs are in a playlist. It never changes a song's link, status or MP3.
+"""
 
 from __future__ import annotations
 
 import csv
-import datetime as dt
 import io
 import re
-import shutil
 import threading
 import uuid
 import zipfile
 from collections import OrderedDict
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
-from ..core.csv_work_state import (
-    ROW_KEY_COLUMN,
-    derive_row_keys,
-    is_removed,
-    playlist_stem,
-    prepare_work_csv,
-    replace_with_retry,
-    work_csv_path_for,
-)
-from ..core.downloader import REQUIRED_COLUMNS
-from .library import Library, LibraryError, Row, text
+import psycopg
 
+from ..core.backup import make_backup
+from ..core.csv_work_state import ROW_KEY_COLUMN, derive_row_keys, is_removed
+from ..core.library_db import OWN_COLUMNS, normalise_name
+from .library import Library, LibraryError, Row, display_name, text
+
+REQUIRED_COLUMNS = ["Track Name", "Artist Name(s)", "Track Duration (ms)"]
 MAX_UPLOAD_BYTES = 50_000_000
 MAX_CSV_BYTES = 20_000_000
 MAX_ZIP_FILES = 500
@@ -43,6 +39,7 @@ class ImportProblem(Exception):
 class HeldFile:
     stem: str
     data: bytes
+    columns: List[str]
     rows: List[Row]
     from_zip: bool
 
@@ -51,7 +48,8 @@ class HeldFile:
         return {row[ROW_KEY_COLUMN] for row in self.rows}
 
 
-def parse_csv(data: bytes) -> List[Row]:
+def parse_csv(data: bytes) -> Tuple[List[str], List[Row]]:
+    """The Exportify columns and the rows, with each song's key filled in."""
     if len(data) > MAX_CSV_BYTES:
         raise ImportProblem("This file is too large to be a playlist.")
     try:
@@ -68,16 +66,12 @@ def parse_csv(data: bytes) -> List[Row]:
     if not rows:
         raise ImportProblem("This playlist has no songs.")
     derive_row_keys(rows)
-    return rows
+    return [column for column in fieldnames if column and column not in OWN_COLUMNS], rows
 
 
 def without_copy_number(stem: str) -> str:
     """Browsers save a repeated download as "name (1).csv"."""
     return re.sub(r"\s+\(\d+\)$", "", stem)
-
-
-def normalise(stem: str) -> str:
-    return re.sub(r"[\s_]+", "_", stem.strip()).casefold()
 
 
 def clean_name(value: str, what: str) -> str:
@@ -94,9 +88,8 @@ def song(row: Row) -> Dict[str, str]:
 
 
 class Importer:
-    def __init__(self, library: Library, backup_root: Path) -> None:
+    def __init__(self, library: Library) -> None:
         self.library = library
-        self.backup_root = backup_root
         self._held: "OrderedDict[str, HeldFile]" = OrderedDict()
         self._lock = threading.Lock()
 
@@ -145,7 +138,7 @@ class Importer:
         if stem.lower().endswith("_work"):
             return self._problem(name, "This is a tracking file made by the downloader, not an Exportify file.")
         try:
-            held = HeldFile(stem, data, parse_csv(data), from_zip)
+            held = HeldFile(stem, data, *parse_csv(data), from_zip)
         except ImportProblem as exc:
             return self._problem(name, str(exc))
         file_id = uuid.uuid4().hex
@@ -166,32 +159,30 @@ class Importer:
             raise LibraryError(410, "The app no longer has this file. Add it again.")
         return held
 
-    def _members(self, path: Path) -> Dict[str, Row]:
+    def _members(self, playlist_id: int) -> Dict[str, Row]:
         """The playlist's songs now, without the ones already removed from it."""
-        return {row[ROW_KEY_COLUMN]: row for row in self.library.rows(path) if not is_removed(row)}
+        rows = self.library.db.load_rows(playlist_id)
+        return {row[ROW_KEY_COLUMN]: row for row in rows if not is_removed(row)}
 
     def _match(self, held: HeldFile) -> Optional[str]:
-        files = self.library.csv_files()
-        for wanted in (normalise(held.stem), normalise(without_copy_number(held.stem))):
-            named = [pid for pid, path in files.items() if normalise(playlist_stem(path)) == wanted]
+        playlists = list(self.library.db.playlists())
+        for wanted in (normalise_name(held.stem), normalise_name(without_copy_number(held.stem))):
+            named = [p for p in playlists if normalise_name(p["name"]) == wanted]
             if len(named) == 1:
-                return named[0]
+                return str(named[0]["id"])
             if named:
-                files = {pid: files[pid] for pid in named}
+                playlists = named
                 break
 
         # Renamed on Spotify, or the same name in two folders: go by the songs.
         # Both sides must mostly agree, or a small playlist would match any big one containing it.
         best: Optional[str] = None
         best_shared = 0
-        for pid, path in files.items():
-            try:
-                members = set(self._members(path))
-            except (OSError, RuntimeError, UnicodeDecodeError):
-                continue
+        for playlist in playlists:
+            members = set(self._members(playlist["id"]))
             shared = len(members & held.keys)
             if shared > best_shared and shared * 2 >= max(len(members), len(held.keys)):
-                best, best_shared = pid, shared
+                best, best_shared = str(playlist["id"]), shared
         return best
 
     def preview(self, file_id: str, playlist_id: Optional[str]) -> Dict[str, Any]:
@@ -206,7 +197,7 @@ class Importer:
         }
         if playlist_id is None:
             return {**base, "kind": "new", "added": [song(row) for row in held.rows], "removed": [], "mostRemoved": False}
-        members = self._members(self.library.csv_path(playlist_id))
+        members = self._members(self.library.find(playlist_id)["id"])
         added = [song(row) for row in held.rows if row[ROW_KEY_COLUMN] not in members]
         removed = [song(row) for key, row in members.items() if key not in held.keys]
         return {
@@ -220,27 +211,29 @@ class Importer:
     # ---------- applying ----------
 
     def apply(self, items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """Apply each item on its own: one that fails is put back and doesn't stop the others."""
+        """Apply each item on its own: one that fails changes nothing and doesn't stop the others."""
         targets = [item["playlistId"] for item in items if item["playlistId"]]
         if len(targets) != len(set(targets)):
             raise LibraryError(400, "Two files are set to update the same playlist. Untick one of them.")
-        stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        backup_dir = self.backup_root / f"csv_backup_{stamp}"
+        make_backup(self.library.db, "before-import")
         results = []
         for item in items:
             label = item["name"]
             try:
                 held = self._get(item["id"])
+                target: Dict[str, Any] = {}
                 if item["playlistId"]:
-                    current = self.library.csv_path(item["playlistId"])
-                    source = current.with_name(playlist_stem(current) + current.suffix)
+                    playlist = self.library.find(item["playlistId"])
+                    target["playlist_id"] = playlist["id"]
+                    label = display_name(playlist)
                 else:
-                    source = self._new_source_path(item["folder"], item["name"])
-                label = playlist_stem(source).replace("_", " ")
+                    target = self._new_playlist(item["folder"], item["name"])
+                    label = target["name"].replace("_", " ")
                 preview = self.preview(item["id"], item["playlistId"])
-                self._write(source, held.data, backup_dir)
-                playlist_id = next(pid for pid, path in self.library.csv_files().items() if path == source)
-            except (LibraryError, OSError, RuntimeError) as exc:
+                playlist_id = self.library.db.import_playlist(
+                    held.rows, held.columns, f"{held.stem}.csv", held.data, **target
+                )
+            except (LibraryError, psycopg.Error, OSError, RuntimeError) as exc:
                 results.append({"id": item["id"], "name": label, "ok": False, "error": str(exc)})
                 continue
             with self._lock:
@@ -250,7 +243,7 @@ class Importer:
                     "id": item["id"],
                     "name": label,
                     "ok": True,
-                    "playlistId": playlist_id,
+                    "playlistId": str(playlist_id),
                     "isNew": not item["playlistId"],
                     "added": len(preview["added"]),
                     "removed": len(preview["removed"]),
@@ -258,46 +251,14 @@ class Importer:
             )
         return results
 
-    def _new_source_path(self, folder: str, name: str) -> Path:
-        root = self.library.playlists_dir
-        parent = root
-        if folder.strip():
-            folder_name = clean_name(folder, "folder")
-            if folder_name.startswith("_"):
-                raise LibraryError(400, "Folder names can't start with an underscore; the app ignores those folders.")
-            parent = root / folder_name
+    def _new_playlist(self, folder: str, name: str) -> Dict[str, Any]:
+        db = self.library.db
+        folder_name = clean_name(folder, "folder") if folder.strip() else ""
+        if folder_name.startswith("_"):
+            raise LibraryError(400, "Folder names can't start with an underscore; the app ignores those folders.")
         stem = re.sub(r"\s+", "_", clean_name(name, "playlist"))
-        if stem.lower().endswith("_work"):
-            raise LibraryError(400, "Playlist names can't end with 'work'; the app uses that for its own files.")
-        source = parent / f"{stem}.csv"
-        if not source.resolve().is_relative_to(root):
-            raise LibraryError(400, "That folder is outside the playlists folder.")
-        if source.exists() or work_csv_path_for(source).exists():
+        wanted = (folder_name.casefold(), normalise_name(stem))
+        if any((p["folder"].casefold(), normalise_name(p["name"])) == wanted for p in db.playlists()):
             raise LibraryError(409, "A playlist with this name already exists in that folder.")
-        return source
-
-    def _write(self, source: Path, data: bytes, backup_dir: Path) -> None:
-        work = work_csv_path_for(source)
-        before = {path: path.read_bytes() if path.exists() else None for path in (source, work)}
-        for path, content in before.items():
-            if content is not None:
-                target = backup_dir / path.relative_to(self.library.playlists_dir)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(path, target)
-        try:
-            source.parent.mkdir(parents=True, exist_ok=True)
-            self._replace(source, data)
-            prepare_work_csv(source)
-        except Exception:
-            for path, content in before.items():
-                if content is None:
-                    path.unlink(missing_ok=True)
-                elif path.read_bytes() != content:
-                    self._replace(path, content)
-            raise
-
-    @staticmethod
-    def _replace(path: Path, data: bytes) -> None:
-        temp_path = path.with_suffix(path.suffix + ".tmp")
-        temp_path.write_bytes(data)
-        replace_with_retry(temp_path, path)
+        directory = db.stored_path(self.library.playlists_dir / folder_name / stem)
+        return {"name": stem, "folder": folder_name, "directory": directory}

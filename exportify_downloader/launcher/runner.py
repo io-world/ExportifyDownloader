@@ -9,14 +9,17 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from ..core.downloader import EXIT_STOPPED_EARLY
+from ..core.library_db import playlist_label
 from .config import resolve_cookies_file
 
 
-def invoke_csv_download(script_dir: Path, target_csv_path: Path, settings: Dict[str, Any], current: int, total: int) -> int:
+def invoke_download(
+    script_dir: Path, playlist: Any, settings: Dict[str, Any], current: int, total: int, retry_errors: bool = False
+) -> int:
     arguments: List[str] = [
         "-m",
         "exportify_downloader.core.downloader",
-        str(target_csv_path),
+        str(playlist["id"]),
         "--duration-tolerance",
         str(settings["DurationTolerance"]),
         "--search-results",
@@ -45,6 +48,9 @@ def invoke_csv_download(script_dir: Path, target_csv_path: Path, settings: Dict[
     if settings["ForceRedownload"]:
         arguments.append("--force-redownload")
 
+    if retry_errors:
+        arguments.append("--retry-errors")
+
     if settings["CookiesFromBrowser"]:
         arguments.extend(["--cookies-from-browser", str(settings["CookiesFromBrowser"])])
 
@@ -52,14 +58,8 @@ def invoke_csv_download(script_dir: Path, target_csv_path: Path, settings: Dict[
     if cookies_file_path is not None:
         arguments.extend(["--cookies-file", str(cookies_file_path)])
 
-    csv_name = target_csv_path.name
-    print("")
-    if total > 0 and current > 0:
-        print(f"[{current}/{total}] Starting: {csv_name}")
-    else:
-        print(f"Starting: {csv_name}")
-
-    print(f"  CSV path: {target_csv_path}")
+    name = playlist_label(playlist)
+    print(f"\n[{current}/{total}] Starting: {name}")
     print(
         "  Settings: "
         f"tolerance={settings['DurationTolerance']} "
@@ -77,11 +77,11 @@ def invoke_csv_download(script_dir: Path, target_csv_path: Path, settings: Dict[
 
     proc = subprocess.run([sys.executable, "-u", *arguments], check=False, cwd=script_dir)
     if proc.returncode == 0:
-        print(f"Completed: {csv_name}")
+        print(f"Completed: {name}")
         return 0
 
     if proc.returncode == EXIT_STOPPED_EARLY:
-        print(f"Stopped early: {csv_name} (rate limit or network failure)")
+        print(f"Stopped early: {name} (rate limit or network failure)")
     else:
-        print(f"Failed: {csv_name} (exit code {proc.returncode})")
+        print(f"Failed: {name} (exit code {proc.returncode})")
     return int(proc.returncode)

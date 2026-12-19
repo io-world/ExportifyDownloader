@@ -48,13 +48,13 @@ class JobManager:
 
     @contextmanager
     def idle(self) -> Iterator[None]:
-        """Hold off new jobs while a CSV is edited. Raises JobsBusy if one is running."""
+        """Hold off new jobs while the library is imported into, scanned or restored. Raises JobsBusy if one is running."""
         with self._lock:
             if self.busy:
                 raise JobsBusy()
             yield
 
-    def add(self, kind: str, playlist_id: str, name: str, csv_path: Path, limit: int = 0) -> None:
+    def add(self, kind: str, playlist_id: str, name: str, limit: int = 0) -> None:
         with self._lock:
             waiting = [self._active, *self._queue]
             if any(j and j["kind"] == kind and j["playlistId"] == playlist_id for j in waiting):
@@ -66,7 +66,6 @@ class JobManager:
                     "label": JOB_LABELS[kind],
                     "playlistId": playlist_id,
                     "name": name,
-                    "csv": csv_path,
                     "limit": limit,
                     "current": "",
                     "done": 0,
@@ -110,11 +109,11 @@ class JobManager:
 
     @staticmethod
     def _public(job: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-        return None if job is None else {k: v for k, v in job.items() if k not in {"csv", "limit"}}
+        return None if job is None else {k: v for k, v in job.items() if k != "limit"}
 
     def _command(self, job: Dict[str, Any]) -> List[str]:
         script = "main.py" if job["kind"] == "download" else "tools/ai_track_resolver.py"
-        command = [sys.executable, "-u", script, "--config-path", str(self.config_path), "--csv-path", str(job["csv"])]
+        command = [sys.executable, "-u", script, "--config-path", str(self.config_path), "--playlist", f"id:{job['playlistId']}"]
         if job["kind"] == "match":
             command.append("--no-ai")
         if job["limit"]:

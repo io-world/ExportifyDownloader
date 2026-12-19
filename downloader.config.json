@@ -1,6 +1,5 @@
 {
-  "CsvPath": ".\\playlists\\wandy\\dubstep_(wandy).csv",
-  "CsvFolder": "",
+  "Playlist": "Wandy/dubstep_(wandy)",
   "DurationTolerance": 10,
   "SearchResults": 6,
   "DownloadEnabled": true,

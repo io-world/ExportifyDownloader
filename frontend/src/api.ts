@@ -19,6 +19,8 @@ export interface Track {
 export interface Playlist {
   id: string
   name: string
+  /** Unique name for run.bat, such as "Wandy/trap_(wandy)". */
+  label: string
   folder: string
   /** Songs in the playlist now; removed ones are counted separately. */
   total: number
@@ -102,6 +104,39 @@ export type ImportResult = { id: string; name: string } & (
   | { ok: true; playlistId: string; isNew: boolean; added: number; removed: number }
 )
 
+export interface Backup {
+  name: string
+  madeAt: string
+  reason: string
+  size: number
+}
+
+export interface LibraryStatus {
+  state: 'ok' | 'missing' | 'damaged'
+  message: string
+  backups: Backup[]
+  oldCsvFiles: number
+}
+
+export interface ScanResult {
+  reconnected: number
+  stillMissing: number
+  toReview: number
+  /** Files that no song without an MP3 could use. */
+  unknown: string[]
+}
+
+export interface ReviewFile {
+  id: number
+  file: string
+  folder: string
+  playlistId: string
+  playlist: string
+  title: string
+  artist: string
+  image: string
+}
+
 export type SettingsValues = Record<string, string | number | boolean>
 
 export interface SettingsResponse {
@@ -112,6 +147,9 @@ export interface SettingsResponse {
 type TrackUpdate =
   | { action: 'retry' }
   | { action: 'link'; url: string; title?: string; duration?: number | null }
+
+/** Fired when the server says the library database can't be used. */
+export const LIBRARY_PROBLEM = 'library-problem'
 
 function errorMessage(detail: unknown): string {
   if (typeof detail === 'string') return detail
@@ -134,6 +172,7 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
     throw new Error("Can't reach the app. Check that the start_app window is still open.")
   }
   const data = await response.json().catch(() => null)
+  if (data?.library) window.dispatchEvent(new Event(LIBRARY_PROBLEM))
   if (!response.ok) throw new Error(errorMessage(data?.detail))
   return data as T
 }
@@ -154,11 +193,24 @@ export const api = {
   applyImport: (items: ImportItem[]) => request<ImportResult[]>('/import/apply', 'POST', { items }),
   startJobs: (kind: JobKind, playlistIds: string[]) => request('/jobs', 'POST', { kind, playlistIds }),
   stopJobs: () => request('/jobs/stop', 'POST'),
+  library: () => request<LibraryStatus>('/library'),
+  makeBackup: () => request<{ name: string }>('/library/backup', 'POST'),
+  restoreBackup: (name: string) => request('/library/restore', 'POST', { name }),
+  newLibrary: () => request('/library/new', 'POST'),
+  scanFiles: () => request<ScanResult>('/library/scan', 'POST'),
+  reviews: () => request<ReviewFile[]>('/review'),
+  review: (id: number, action: 'use' | 'ignore') => request(`/review/${id}`, 'POST', { action }),
   settings: () => request<SettingsResponse>('/settings'),
   saveSettings: (settings: SettingsValues) => request<SettingsResponse>('/settings', 'PUT', settings),
 }
 
-export const audioUrl = (playlistId: string, key: string) => `/api/audio/${playlistId}/${encodeURIComponent(key)}`
+export const exportUrl = '/api/library/export'
+
+/** Stands in for a playlist id when the player plays a file under review. */
+export const REVIEW = 'review'
+
+export const audioUrl = (playlistId: string, key: string) =>
+  playlistId === REVIEW ? `/api/review/${key}/audio` : `/api/audio/${playlistId}/${encodeURIComponent(key)}`
 
 /** Spotify serves the same cover at 300px, which is plenty for a grid. */
 export const coverUrl = (url: string) => url.replace('ab67616d0000b273', 'ab67616d00001e02')

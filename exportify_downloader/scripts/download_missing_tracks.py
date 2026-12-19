@@ -1,98 +1,32 @@
 #!/usr/bin/env python3
-"""Download tracks from a missing-tracks report CSV."""
+"""Download every track that has no MP3 yet, including ones that failed for good before."""
 
 from __future__ import annotations
 
 import argparse
-import csv
 import sys
 from pathlib import Path
-from ..core.csv_work_state import OUTPUT_FOLDER_COLUMN
-from ..core.downloader import REQUIRED_COLUMNS
-from ..launcher.config import DEFAULT_CONFIG_PATH, load_settings, resolve_input_path
-from ..launcher.runner import invoke_csv_download
+
+from ..core.backup import try_daily_backup
+from ..launcher.config import DEFAULT_CONFIG_PATH, load_settings
+from ..launcher.main import choose_playlists, open_library_or_explain, run_playlists
 
 
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Download tracks from a missing-tracks report CSV."
-    )
-    parser.add_argument(
-        "report_csv",
-        type=Path,
-        nargs="?",
-        default=None,
-        help="Playlist download report CSV created by tools/playlist_download_report.py.",
-    )
-    parser.add_argument(
-        "--config-path",
-        default=DEFAULT_CONFIG_PATH,
-        help="Path to downloader JSON config (default: ./downloader.config.json).",
-    )
-    return parser.parse_args()
-
-
-def validate_report(report_path: Path) -> int:
-    try:
-        with report_path.open("r", newline="", encoding="utf-8-sig") as handle:
-            reader = csv.DictReader(handle)
-            if reader.fieldnames is None:
-                raise RuntimeError(f"CSV appears empty or invalid: {report_path}")
-
-            missing_columns = [
-                column
-                for column in [*REQUIRED_COLUMNS, OUTPUT_FOLDER_COLUMN]
-                if column not in reader.fieldnames
-            ]
-            if missing_columns:
-                raise RuntimeError(
-                    "Missing required report CSV columns: " + ", ".join(missing_columns)
-                )
-            return sum(1 for _ in reader)
-    except (OSError, csv.Error) as exc:
-        raise RuntimeError(f"Could not read report CSV {report_path}: {exc}") from exc
-
-
-def main(default_report_csv: Path | None = None) -> int:
-    args = parse_args()
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--playlist", action="append", default=[], help="Playlist name; can be repeated (default: all).")
+    parser.add_argument("--config-path", default=DEFAULT_CONFIG_PATH, help="Path to downloader JSON config.")
+    args = parser.parse_args()
     script_dir = Path(__file__).resolve().parents[2]
-    if args.report_csv is not None:
-        report_path = resolve_input_path(script_dir, str(args.report_csv))
-    elif default_report_csv is not None:
-        report_path = resolve_input_path(script_dir, str(default_report_csv))
-    else:
-        report_directory = script_dir / "run_logs"
-        reports = sorted(
-            report_directory.glob("playlist_download_report_*.csv"),
-            key=lambda path: path.stat().st_mtime,
-            reverse=True,
-        )
-        if not reports:
-            print(
-                "No report CSV specified and no playlist_download_report_*.csv files found in "
-                f"{report_directory}",
-                file=sys.stderr,
-            )
-            return 1
-        report_path = reports[0].resolve()
 
-    if not report_path.is_file():
-        print(f"Report CSV not found: {report_path}", file=sys.stderr)
+    db = open_library_or_explain()
+    if db is None:
         return 1
-
-    try:
-        row_count = validate_report(report_path)
-    except RuntimeError as exc:
-        print(str(exc), file=sys.stderr)
-        return 1
-
-    if row_count == 0:
-        print(f"No tracks to download in report: {report_path}")
-        return 0
-
     try:
         settings = load_settings(script_dir, args.config_path)
-        return invoke_csv_download(script_dir, report_path, settings, 1, 1)
+        playlists = choose_playlists(db, args.playlist)
+        try_daily_backup(db)
+        return run_playlists(script_dir, playlists, settings, retry_errors=True)
     except (OSError, RuntimeError) as exc:
         print(f"Could not start missing-track downloads: {exc}", file=sys.stderr)
         return 1

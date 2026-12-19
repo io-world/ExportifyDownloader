@@ -2,29 +2,25 @@
 
 from __future__ import annotations
 
-import hashlib
+import csv
+import io
 import re
+import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
 from ..core.csv_work_state import (
-    IN_PLAYLIST_COLUMN,
     ROW_KEY_COLUMN,
     STATUS_DOWNLOADED,
     STATUS_ERROR,
     STATUS_RESOLVED,
     STATUS_RETRY,
     STATUS_UNRESOLVED,
-    derive_row_keys,
-    ensure_row_keys,
     is_removed,
-    playlist_stem,
-    prepare_work_csv,
-    read_csv,
-    work_csv_path_for,
-    write_csv,
 )
+from ..core.file_scan import review_list
+from ..core.library_db import LibraryDB, RowChanged, playlist_label
 from ..core.utils import utc_now
 from ..core.yt_dlp_interface import AUDIO_EXTENSIONS
 
@@ -40,6 +36,10 @@ class LibraryError(Exception):
     def __init__(self, status_code: int, message: str) -> None:
         super().__init__(message)
         self.status_code = status_code
+
+
+def display_name(playlist: Any) -> str:
+    return playlist["name"].replace("_", " ").strip()
 
 
 def text(row: Row, column: str) -> str:
@@ -99,69 +99,28 @@ def track_json(row: Row) -> Dict[str, Any]:
 
 
 class Library:
-    def __init__(self, playlists_dir: Path, audio_roots: List[Path]) -> None:
-        self.playlists_dir = playlists_dir.resolve()
+    def __init__(self, db: LibraryDB, audio_roots: List[Path]) -> None:
+        self.db = db
+        self.playlists_dir = db.root / "playlists"
         self.audio_roots = [root.resolve() for root in audio_roots]
-        self._cache: Dict[Path, Tuple[Tuple[int, int], List[Row]]] = {}
 
-    def csv_files(self) -> Dict[str, Path]:
-        """Playlist id -> source CSV, or the work CSV when it has no source."""
-        found: Dict[str, Path] = {}
-        for path in sorted(self.playlists_dir.rglob("*.csv"), key=lambda p: [part.lower() for part in p.parts]):
-            relative = path.relative_to(self.playlists_dir)
-            if any(part.startswith("_") for part in relative.parts[:-1]):
-                continue
-            is_work = path.stem.lower().endswith("_work")
-            if is_work and path.with_name(playlist_stem(path) + path.suffix).exists():
-                continue
-            name = relative.with_name(playlist_stem(path)).as_posix().lower()
-            found[hashlib.sha1(name.encode("utf-8")).hexdigest()[:12]] = path
-        return found
-
-    def csv_path(self, playlist_id: str) -> Path:
-        path = self.csv_files().get(playlist_id)
-        if path is None:
+    def find(self, playlist_id: str) -> Any:
+        playlist = self.db.playlist(int(playlist_id)) if playlist_id.isdigit() else None
+        if playlist is None:
             raise LibraryError(404, "Playlist not found.")
-        return path
+        return playlist
 
-    def _read(self, path: Path) -> List[Row]:
-        stat = path.stat()
-        stamp = (stat.st_mtime_ns, stat.st_size)
-        cached = self._cache.get(path)
-        if cached is None or cached[0] != stamp:
-            cached = (stamp, read_csv(path)[1])
-            self._cache[path] = cached
-        return [dict(row) for row in cached[1]]
-
-    def rows(self, path: Path) -> List[Row]:
-        """Work rows plus any source rows a download run hasn't synced yet."""
-        rows = self._read(path)
-        if path.stem.lower().endswith("_work"):
-            ensure_row_keys(rows)
-            return rows
-        derive_row_keys(rows)
-        work_path = work_csv_path_for(path)
-        if not work_path.exists():
-            return rows
-        work_rows = self._read(work_path)
-        ensure_row_keys(work_rows)
-        known = {row[ROW_KEY_COLUMN] for row in work_rows}
-        in_source = {row[ROW_KEY_COLUMN] for row in rows}
-        for row in work_rows:
-            row[IN_PLAYLIST_COLUMN] = "" if row[ROW_KEY_COLUMN] in in_source else "no"
-        return work_rows + [row for row in rows if row[ROW_KEY_COLUMN] not in known]
-
-    def _summary(self, playlist_id: str, path: Path, tracks: List[Dict[str, Any]]) -> Dict[str, Any]:
+    def _summary(self, playlist: Any, tracks: List[Dict[str, Any]]) -> Dict[str, Any]:
         removed = sum(track["removed"] for track in tracks)
         tracks = [track for track in tracks if not track["removed"]]
         counts: Dict[str, int] = {}
         for track in tracks:
             counts[track["status"]] = counts.get(track["status"], 0) + 1
-        folder = path.parent.relative_to(self.playlists_dir).as_posix()
         return {
-            "id": playlist_id,
-            "name": playlist_stem(path).replace("_", " ").strip(),
-            "folder": "" if folder == "." else folder,
+            "id": str(playlist["id"]),
+            "name": display_name(playlist),
+            "label": playlist_label(playlist),
+            "folder": playlist["folder"],
             "total": len(tracks),
             "removed": removed,
             "counts": counts,
@@ -171,25 +130,18 @@ class Library:
 
     def _load_all(self) -> List[Tuple[Dict[str, Any], List[Dict[str, Any]]]]:
         loaded = []
-        for playlist_id, path in self.csv_files().items():
-            try:
-                rows = self.rows(path)
-            except (OSError, RuntimeError, UnicodeDecodeError) as exc:
-                print(f"Skipping {path}: {exc}", flush=True)
-                continue
-            if rows and "Track Name" not in rows[0]:
-                continue  # some other CSV, not a playlist
-            tracks = [track_json(row) for row in rows]
-            loaded.append((self._summary(playlist_id, path, tracks), tracks))
+        for playlist in self.db.playlists():
+            tracks = [track_json(row) for row in self.db.load_rows(playlist["id"])]
+            loaded.append((self._summary(playlist, tracks), tracks))
         return loaded
 
     def playlists(self) -> List[Dict[str, Any]]:
         return [summary for summary, _ in self._load_all()]
 
     def playlist(self, playlist_id: str) -> Dict[str, Any]:
-        path = self.csv_path(playlist_id)
-        tracks = [track_json(row) for row in self.rows(path)]
-        return {**self._summary(playlist_id, path, tracks), "tracks": tracks}
+        playlist = self.find(playlist_id)
+        tracks = [track_json(row) for row in self.db.load_rows(playlist["id"])]
+        return {**self._summary(playlist, tracks), "tracks": tracks}
 
     def attention(self) -> List[Dict[str, Any]]:
         groups = []
@@ -199,39 +151,41 @@ class Library:
                 groups.append({**summary, "tracks": needing})
         return groups
 
+    def _playable(self, path: Path) -> Path:
+        path = path.resolve()
+        inside = any(path.is_relative_to(root) for root in self.audio_roots)
+        if not inside or path.suffix.lower() not in AUDIO_EXTENSIONS or not path.is_file():
+            raise LibraryError(404, "Audio file not found.")
+        return path
+
     def audio_file(self, playlist_id: str, row_key: str) -> Path:
-        for row in self.rows(self.csv_path(playlist_id)):
-            if row[ROW_KEY_COLUMN] != row_key:
-                continue
-            output = (row.get("output_file") or "").strip()
-            if not output:
-                break
-            path = Path(output).resolve()
-            inside = any(path.is_relative_to(root) for root in self.audio_roots)
-            if inside and path.suffix.lower() in AUDIO_EXTENSIONS and path.is_file():
-                return path
-            break
-        raise LibraryError(404, "Audio file not found.")
+        row = self.db.find_row(self.find(playlist_id)["id"], row_key)
+        if row is None or not row["output_file"]:
+            raise LibraryError(404, "Audio file not found.")
+        return self._playable(Path(row["output_file"]))
 
     def update_track(
         self, playlist_id: str, row_key: str, url: Optional[str], title: str, duration: Optional[int]
     ) -> Dict[str, Any]:
-        """Save a chosen link (url given), or clear the row so it is searched again (url None)."""
+        """Save a chosen link (url given), or clear the song so it is searched again (url None)."""
         video_id = None
         if url is not None:
             video_id = youtube_video_id(url)
             if video_id is None:
                 raise LibraryError(400, "That isn't a link to a YouTube or YouTube Music track.")
 
-        path = self.csv_path(playlist_id)
-        work_path = path if path.stem.lower().endswith("_work") else prepare_work_csv(path)
-        fieldnames, rows = read_csv(work_path)
-        ensure_row_keys(rows)
-        row = next((r for r in rows if r[ROW_KEY_COLUMN] == row_key), None)
+        row = self.db.find_row(self.find(playlist_id)["id"], row_key)
         if row is None:
             raise LibraryError(404, "Track not found.")
         if row_status(row) == STATUS_DOWNLOADED:
             raise LibraryError(409, "This track is already downloaded.")
+        # The link belongs to the song, so changing it here would rewrite the other playlist's history.
+        copies = self.db.copies(row)
+        if copies:
+            where = copies[0][1].replace("_", " ")
+            raise LibraryError(
+                409, f'This song is already downloaded in "{where}". Download this playlist and it will be copied.'
+            )
 
         row.update(
             download_status="",
@@ -239,7 +193,6 @@ class Library:
             selected_title="",
             selected_duration_s="",
             duration_delta_s="",
-            output_file="",
             attempted_at=utc_now(),
             error_message="",
         )
@@ -252,5 +205,56 @@ class Library:
                 expected_ms = to_int(row.get("Track Duration (ms)"))
                 if expected_ms is not None:
                     row["duration_delta_s"] = str(abs(duration - round(expected_ms / 1000)))
-        write_csv(work_path, fieldnames, rows)
+        try:
+            self.db.save_row(row)
+        except RowChanged as exc:
+            raise LibraryError(409, "A download just changed this track. Look at it again, then retry.") from exc
         return track_json(row)
+
+    # ---------- files to review ----------
+
+    def _review_item(self, file_id: int) -> Dict[str, Any]:
+        item = next((item for item in review_list(self.db) if item["id"] == file_id), None)
+        if item is None:
+            raise LibraryError(404, "This file is no longer waiting for review.")
+        return item
+
+    def reviews(self) -> List[Dict[str, Any]]:
+        return [
+            {
+                "id": item["id"],
+                "file": item["path"].name,
+                "folder": self.db.stored_path(item["path"].parent),
+                "playlistId": item["playlistId"],
+                "playlist": item["playlist"],
+                "title": text(item["details"], "Track Name"),
+                "artist": text(item["details"], "Artist Name(s)"),
+                "image": text(item["details"], "Album Image URL"),
+            }
+            for item in review_list(self.db)
+        ]
+
+    def review_audio(self, file_id: int) -> Path:
+        return self._playable(self._review_item(file_id)["path"])
+
+    def review(self, file_id: int, use: bool) -> None:
+        item = self._review_item(file_id)
+        if use:
+            self.db.connect_file(item["entry"], item["path"])
+        else:
+            self.db.ignore_file(file_id)
+
+    # ---------- export ----------
+
+    def export_zip(self) -> bytes:
+        """Every playlist as a CSV with its full history, in the old work file layout."""
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            for playlist in self.db.playlists():
+                columns, rows = self.db.export_rows(playlist["id"])
+                out = io.StringIO(newline="")
+                writer = csv.DictWriter(out, fieldnames=columns)
+                writer.writeheader()
+                writer.writerows(rows)
+                archive.writestr(f"{playlist_label(playlist)}.csv", out.getvalue().encode("utf-8-sig"))
+        return buffer.getvalue()

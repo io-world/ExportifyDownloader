@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Packaged launcher for playlist CSV downloads."""
+"""Packaged launcher for playlist downloads."""
 
 from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional
 
-from ..core.csv_work_state import prepare_work_csv
+from ..core.backup import try_daily_backup
 from ..core.downloader import EXIT_STOPPED_EARLY
+from ..core.library_db import LibraryDB, LibraryProblem, open_library
 from .config import (
     DEFAULT_CONFIG_PATH,
     apply_default_cookies,
@@ -19,70 +20,52 @@ from .config import (
     resolve_input_path,
     setup_ffmpeg,
 )
-from .runner import invoke_csv_download
+from .runner import invoke_download
+
+RESTORE_HINT = (
+    "Open the app with start_app.bat to restore a backup. If you still have playlist CSV files from before the\n"
+    "library database, run: python -m exportify_downloader.scripts.migrate_to_db --dry-run"
+)
 
 
-def is_work_csv(path: Path) -> bool:
-    return path.stem.lower().endswith("_work")
+def choose_playlists(db: LibraryDB, names: List[str]) -> List[Any]:
+    """The named playlists, or all of them when there are no names. Raises RuntimeError for an unknown name."""
+    if not names:
+        return list(db.playlists())
+    chosen = {}
+    for name in names:
+        playlist = db.find_playlist(name)
+        chosen[playlist["id"]] = playlist
+    return list(chosen.values())
 
 
-def run_csv(script_dir: Path, csv_path: Path, settings: Dict[str, Any], current: int, total: int) -> int:
-    target_csv = csv_path.resolve()
-    if not is_work_csv(target_csv):
-        target_csv = prepare_work_csv(target_csv)
-    return int(invoke_csv_download(script_dir, target_csv, settings, current, total))
-
-
-def main() -> int:
-    parser = build_parser()
-    args = parser.parse_args()
-
-    script_dir = Path(__file__).resolve().parents[2]
-    config_path = resolve_input_path(script_dir, args.config_path or DEFAULT_CONFIG_PATH)
-
+def open_library_or_explain() -> Optional[LibraryDB]:
     try:
-        config = load_config(config_path)
-        settings = merged_settings(args, config)
-        apply_default_cookies(settings, script_dir)
-        resolve_cookies_file(script_dir, settings)
-        if settings["DownloadEnabled"]:
-            setup_ffmpeg(script_dir, settings)
-    except RuntimeError as exc:
-        print(str(exc), file=sys.stderr)
-        return 1
+        return open_library()
+    except LibraryProblem as exc:
+        print(f"{exc}\n{RESTORE_HINT}", file=sys.stderr)
+        return None
 
-    csv_path_value = str(settings.get("CsvPath", "")).strip()
-    if csv_path_value:
-        resolved_csv_path = resolve_input_path(script_dir, csv_path_value)
-        if not resolved_csv_path.exists():
-            print(f"CSV not found: {resolved_csv_path}", file=sys.stderr)
-            return 1
-        return run_csv(script_dir, resolved_csv_path, settings, 1, 1)
 
-    csv_folder_raw = str(settings.get("CsvFolder", "")).strip() or "./playlists"
-    resolved_folder = resolve_input_path(script_dir, csv_folder_raw)
-    if resolved_folder.is_file():
-        if resolved_folder.suffix.lower() != ".csv":
-            print(f"CSV file not found: {resolved_folder}", file=sys.stderr)
-            return 1
-        return run_csv(script_dir, resolved_folder, settings, 1, 1)
+def wanted_names(playlist_args: Optional[List[str]], use_all: bool, settings: Dict[str, Any]) -> List[str]:
+    configured = str(settings.get("Playlist") or "").strip()
+    return playlist_args or ([configured] if configured and not use_all else [])
 
-    if not resolved_folder.is_dir():
-        print(f"CSV folder not found: {resolved_folder}", file=sys.stderr)
-        return 1
 
-    all_csvs = sorted((p for p in resolved_folder.glob("*.csv") if p.is_file()), key=lambda p: p.name.lower())
-    # Prefer source CSVs (each gets its _work.csv synced); fall back to bare work CSVs.
-    csv_files = [p for p in all_csvs if not is_work_csv(p)] or [p for p in all_csvs if is_work_csv(p)]
-    if not csv_files:
-        print(f"No CSV files found in folder: {resolved_folder}")
+def run_playlists(
+    script_dir: Path, playlists: List[Any], settings: Dict[str, Any], retry_errors: bool = False
+) -> int:
+    if not playlists:
+        print("There are no playlists in the library yet. Add one in the app (start_app.bat).")
         return 0
 
     succeeded = 0
     failed = 0
     stopped_early = False
-    for index, csv_file in enumerate(csv_files, start=1):
-        code = run_csv(script_dir, csv_file, settings, index, len(csv_files))
+    for index, playlist in enumerate(playlists, start=1):
+        code = invoke_download(script_dir, playlist, settings, index, len(playlists), retry_errors)
+        if len(playlists) == 1:
+            return code
         if code == 0:
             succeeded += 1
         elif code == EXIT_STOPPED_EARLY:
@@ -93,15 +76,39 @@ def main() -> int:
             failed += 1
 
     print("")
-    print("Batch scan complete")
-    print(f"  CSV processed: {succeeded + failed + (1 if stopped_early else 0)}/{len(csv_files)}")
-    print(f"  succeeded:     {succeeded}")
-    print(f"  failed:        {failed}")
+    print("Batch complete")
+    print(f"  playlists: {succeeded + failed + (1 if stopped_early else 0)}/{len(playlists)}")
+    print(f"  succeeded: {succeeded}")
+    print(f"  failed:    {failed}")
     if stopped_early:
-        print("  stopped:       early (rate limit / network)")
+        print("  stopped:   early (rate limit / network)")
         return EXIT_STOPPED_EARLY
 
     return 1 if failed > 0 else 0
+
+
+def main() -> int:
+    args = build_parser().parse_args()
+
+    script_dir = Path(__file__).resolve().parents[2]
+    config_path = resolve_input_path(script_dir, args.config_path or DEFAULT_CONFIG_PATH)
+
+    try:
+        settings = merged_settings(args, load_config(config_path))
+        apply_default_cookies(settings, script_dir)
+        resolve_cookies_file(script_dir, settings)
+        if settings["DownloadEnabled"]:
+            setup_ffmpeg(script_dir, settings)
+        db = open_library_or_explain()
+        if db is None:
+            return 1
+        playlists = choose_playlists(db, wanted_names(args.playlist, args.all, settings))
+    except RuntimeError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+    try_daily_backup(db)
+    return run_playlists(script_dir, playlists, settings, args.retry_errors)
 
 
 if __name__ == "__main__":

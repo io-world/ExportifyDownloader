@@ -98,7 +98,7 @@ def _run_ffmpeg_rewrite(file_path: Path, args: List[str], temp_tag: str, failure
 
 
 def metadata_row_id(row: Dict[str, str], fallback: int) -> int:
-    """The work CSV's persistent id, or the fallback (usually the 1-based row number)."""
+    """The song's persistent number in its playlist, or the fallback (usually the 1-based row number)."""
     raw_value = (row.get(ID_COLUMN) or "").strip()
     if raw_value.isdigit() and int(raw_value) > 0:
         return int(raw_value)
@@ -129,7 +129,7 @@ def build_audio_metadata(row: Dict[str, str], row_id: Optional[int] = None) -> D
         metadata["album_artist"] = album_artist
     if release_date:
         metadata["date"] = release_date
-    # User-requested behavior: metadata track ID should mirror the CSV row number.
+    # User-requested behavior: metadata track ID should mirror the song's number in the playlist.
     if row_id is not None and row_id > 0:
         metadata["track"] = str(row_id)
     elif track_number and disc_number:
@@ -144,6 +144,9 @@ def build_audio_metadata(row: Dict[str, str], row_id: Optional[int] = None) -> D
         metadata["spotify_track_id"] = spotify_track_id
     if row_key:
         metadata["row_key"] = row_key
+    youtube_url = clean_meta_value(row.get("youtube_url", ""))
+    if youtube_url:
+        metadata["youtube_url"] = youtube_url
     if row_id is not None and row_id > 0:
         metadata["row_id"] = str(row_id)
     if spotify_track_id or row_id is not None or row_key:

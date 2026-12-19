@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reconcile local audio files and refresh metadata without downloading."""
+"""Refresh the tags and cover art of MP3s that are already downloaded, without downloading anything."""
 
 from __future__ import annotations
 
@@ -8,13 +8,8 @@ import sys
 from pathlib import Path
 from typing import Any, Dict
 
-from ..core.csv_work_state import (
-    STATUS_DOWNLOADED,
-    ensure_tracking_columns,
-    playlist_stem,
-    read_csv,
-    write_csv,
-)
+from ..core.csv_work_state import STATUS_DOWNLOADED
+from ..core.library_db import LibraryBusy, LibraryDB, LibraryProblem, RowChanged, library_lock
 from ..core.metadata import (
     build_audio_metadata,
     embed_audio_metadata,
@@ -23,38 +18,15 @@ from ..core.metadata import (
     has_embedded_art,
     metadata_row_id,
 )
-from ..core.utils import shorten_error_message, utc_now
+from ..core.utils import shorten_error_message
 from ..core.yt_dlp_interface import RateLimitError, get_thumbnail_url, resolve_thumbnail_file
 from ..launcher.config import DEFAULT_CONFIG_PATH, load_settings, ydl_kwargs_from_settings
-from .reconcile import (
-    collect_audio_files,
-    discover_csv_path,
-    find_matching_file,
-    resolve_target_csv_path,
-)
+from ..launcher.main import choose_playlists, open_library_or_explain
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Scan local audio files, match them to the work CSV, and refresh metadata tags without downloading."
-    )
-    parser.add_argument(
-        "csv_path",
-        type=Path,
-        nargs="?",
-        help="Path to the playlist CSV to use. If omitted, uses the only CSV found in playlists.",
-    )
-    parser.add_argument(
-        "--files-dir",
-        type=Path,
-        default=None,
-        help="Folder containing downloaded audio files. Defaults to <csv folder>/<csv stem>.",
-    )
-    parser.add_argument(
-        "--downloaded-only",
-        action="store_true",
-        help="Only retag rows already marked downloaded in the CSV.",
-    )
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("playlist", help='Playlist name, or "folder/name".')
     parser.add_argument(
         "--refresh-art",
         action="store_true",
@@ -70,50 +42,31 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    script_dir = Path(__file__).resolve().parents[2]
+    db = open_library_or_explain()
+    if db is None:
+        return 1
+    try:
+        with library_lock():
+            return run(args, db)
+    except (LibraryBusy, LibraryProblem) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
 
+
+def run(args: argparse.Namespace, db: LibraryDB) -> int:
+    script_dir = Path(__file__).resolve().parents[2]
     try:
         ydl_kwargs: Dict[str, Any] = ydl_kwargs_from_settings(
             script_dir, load_settings(script_dir, args.config_path)
         )
+        playlist = choose_playlists(db, [args.playlist])[0]
     except RuntimeError as exc:
         print(str(exc), file=sys.stderr)
         return 1
 
-    csv_path = args.csv_path.resolve() if args.csv_path is not None else discover_csv_path()
-    if csv_path is None:
-        print(
-            "Could not determine CSV automatically. Pass csv_path explicitly, for example: "
-            r"python -m exportify_downloader.scripts.reconcile_metadata .\playlists\3_dnb_dance_floor.csv",
-            file=sys.stderr,
-        )
-        return 2
-
-    csv_path = resolve_target_csv_path(csv_path)
-    if not csv_path.exists():
-        print(f"CSV not found: {csv_path}", file=sys.stderr)
-        return 1
-
-    files_dir = (
-        args.files_dir.resolve()
-        if args.files_dir is not None
-        else (csv_path.parent / playlist_stem(csv_path)).resolve()
-    )
-    if not files_dir.exists() or not files_dir.is_dir():
-        print(f"Files folder not found: {files_dir}", file=sys.stderr)
-        return 1
-
-    try:
-        fieldnames, rows = read_csv(csv_path)
-    except RuntimeError as exc:
-        print(str(exc), file=sys.stderr)
-        return 1
-    fieldnames = ensure_tracking_columns(fieldnames)
-
-    files_by_stem = collect_audio_files(files_dir)
-    matched = 0
+    missing = 0
     retagged = 0
-    updated_rows = 0
+    shared = 0
     errors = 0
     artwork_embedded = 0
     artwork_kept = 0
@@ -121,24 +74,28 @@ def main() -> int:
     artwork_warnings = 0
     art_fetch_disabled = False
 
-    for idx, row in enumerate(rows, start=1):
-        if args.downloaded_only and (row.get("download_status") or "").strip().lower() != STATUS_DOWNLOADED:
+    done = set()
+    for row in db.load_rows(playlist["id"]):
+        if row["download_status"] != STATUS_DOWNLOADED:
             continue
-
-        match = find_matching_file(row, files_by_stem)
-        if match is None:
+        idx = metadata_row_id(row, 0)
+        match = Path(row["output_file"])
+        if not match.is_file():
+            missing += 1
             continue
-
-        matched += 1
+        if match in done:
+            shared += 1  # two entries use this file; it keeps the first one's tags
+            continue
+        done.add(match)
         try:
-            embed_audio_metadata(match, build_audio_metadata(row, metadata_row_id(row, idx)))
+            embed_audio_metadata(match, build_audio_metadata(row, idx))
         except Exception as exc:  # noqa: BLE001
-            row["attempted_at"] = utc_now()
-            row["error_message"] = f"Metadata write failed: {str(exc).strip()[:350]}"
+            print(f"[{idx}] error: metadata write failed :: {shorten_error_message(str(exc))}", flush=True)
             errors += 1
             continue
         retagged += 1
 
+        art_before = artwork_embedded
         try:
             cover_image = resolve_thumbnail_file(match.parent, match.stem)
             youtube_url = (row.get("youtube_url") or "").strip()
@@ -171,20 +128,15 @@ def main() -> int:
                 flush=True,
             )
 
-        resolved_match = str(match)
-        if (row.get("output_file") or "").strip() != resolved_match:
-            row["output_file"] = resolved_match
-            updated_rows += 1
-        if (row.get("download_status") or "").strip().lower() != STATUS_DOWNLOADED:
-            row["download_status"] = STATUS_DOWNLOADED
-            updated_rows += 1
-        row["attempted_at"] = utc_now()
-        row["error_message"] = ""
+        if artwork_embedded > art_before and row["artwork_status"] != "embedded":
+            row["artwork_status"] = "embedded"
+            try:
+                db.save_row(row)
+            except RowChanged:
+                pass
 
-    write_csv(csv_path, fieldnames, rows)
     print(
-        f"scanned_files={len(files_by_stem)} matched_rows={matched} "
-        f"retagged_rows={retagged} updated_rows={updated_rows} "
+        f"retagged={retagged} shared={shared} missing_files={missing} "
         f"artwork_embedded={artwork_embedded} "
         f"artwork_kept={artwork_kept} "
         f"artwork_missing_source={artwork_missing_source} "

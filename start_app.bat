@@ -10,12 +10,15 @@ if not exist "%PYTHON%" (
     exit /b 1
 )
 
-"%PYTHON%" -c "import fastapi, uvicorn" 2>nul
+"%PYTHON%" -c "import fastapi, uvicorn, psycopg" 2>nul
 if errorlevel 1 (
     echo Installing the app's Python packages...
-    "%PYTHON%" -m pip install fastapi uvicorn
+    "%PYTHON%" -m pip install fastapi uvicorn "psycopg[binary]"
     if errorlevel 1 goto :failed
 )
+
+"%PYTHON%" -m exportify_downloader.core.postgres setup
+if errorlevel 1 goto :failed
 
 if exist "frontend\dist\index.html" goto :start
 

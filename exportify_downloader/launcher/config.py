@@ -6,16 +6,18 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import Any, Dict, Optional
+
+from ..core.csv_work_state import replace_with_retry
 
 DEFAULT_CONFIG_PATH = "./downloader.config.json"
 DEFAULT_COOKIES_FILENAME = "music youtube cookies.txt"
 
 DEFAULTS: Dict[str, Any] = {
-    "CsvPath": "",
-    "CsvFolder": "./playlists",
+    "Playlist": "",
     "DurationTolerance": 10,
     "SearchResults": 6,
     "DownloadEnabled": True,
@@ -34,10 +36,14 @@ DEFAULTS: Dict[str, Any] = {
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Run playlist downloads for one CSV or a CSV folder.")
+    parser = argparse.ArgumentParser(description="Download the playlists in the library.")
     parser.add_argument("--config-path", "--ConfigPath", default=None, help="Path to config JSON.")
-    parser.add_argument("--csv-path", "--CsvPath", default=None, help="Single CSV file to process.")
-    parser.add_argument("--csv-folder", "--CsvFolder", default=None, help="Folder containing CSV files.")
+    which = parser.add_mutually_exclusive_group()
+    which.add_argument(
+        "--playlist", action="append", default=None, help='Playlist name, or "folder/name". Can be given more than once.'
+    )
+    which.add_argument("--all", action="store_true", help="Every playlist, even if the config names one.")
+    parser.add_argument("--retry-errors", action="store_true", help="Also try tracks that failed for good before.")
     parser.add_argument("--duration-tolerance", "--DurationTolerance", type=int, default=None)
     parser.add_argument("--search-results", "--SearchResults", type=int, default=None)
     parser.add_argument("--download-enabled", "--DownloadEnabled", action="store_true", default=None, dest="download_enabled")
@@ -74,8 +80,34 @@ def load_config(config_path: Path) -> Dict[str, Any]:
     return payload
 
 
+def carry_over_playlist(config: Dict[str, Any]) -> Dict[str, Any]:
+    """Configs from before the library database named a CSV file; use its playlist instead."""
+    if "Playlist" in config:
+        return config
+    csv_path = str(config.get("CsvPath") or "").strip().replace("\\", "/")
+    parts = [part for part in csv_path.split("/") if part not in {"", "."}]
+    name = re.sub(r"(_work)?\.csv$", "", parts[-1], flags=re.IGNORECASE) if parts else ""
+    return {"Playlist": name, **config}
+
+
+def upgrade_config(config_path: Path) -> None:
+    """Replace the old CSV settings in the config file with the playlist name."""
+    config = load_config(config_path)
+    if not config or not ({"CsvPath", "CsvFolder"} & config.keys()):
+        return
+    upgraded = {k: v for k, v in carry_over_playlist(config).items() if k not in {"CsvPath", "CsvFolder"}}
+    save_config(config_path, upgraded)
+
+
+def save_config(config_path: Path, config: Dict[str, Any]) -> None:
+    temp_path = config_path.with_suffix(".json.tmp")
+    temp_path.write_text(json.dumps(config, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    replace_with_retry(temp_path, config_path)
+
+
 def settings_from_config(config: Dict[str, Any]) -> Dict[str, Any]:
     """DEFAULTS overlaid with any known keys from the config file."""
+    config = carry_over_playlist(config)
     settings: Dict[str, Any] = dict(DEFAULTS)
     for key in settings:
         if key in config:
@@ -156,8 +188,6 @@ def merged_settings(args: argparse.Namespace, config: Dict[str, Any]) -> Dict[st
     settings = settings_from_config(config)
 
     arg_map = {
-        "CsvPath": args.csv_path,
-        "CsvFolder": args.csv_folder,
         "DurationTolerance": args.duration_tolerance,
         "SearchResults": args.search_results,
         "DownloadEnabled": args.download_enabled,

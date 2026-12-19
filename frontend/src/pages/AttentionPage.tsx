@@ -3,8 +3,9 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { api, coverUrl, type PlaylistWithTracks, type Track } from '../api'
 import { FixTrackDialog, type FixTarget } from '../components/FixTrackDialog'
+import { ReviewList } from '../components/ReviewList'
 import { StatusBadge } from '../components/StatusBadge'
-import { useJobs, useStartJobs } from '../jobs'
+import { useStartJobs } from '../jobs'
 
 const REASONS: Partial<Record<Track['status'], string>> = {
   missing: 'Marked as downloaded, but the file is gone. The next download gets it again.',
@@ -14,7 +15,6 @@ const REASONS: Partial<Record<Track['status'], string>> = {
 export function AttentionPage() {
   const { data, error, isPending } = useQuery({ queryKey: ['library', 'attention'], queryFn: api.attention })
   const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings })
-  const { busy } = useJobs()
   const start = useStartJobs()
   const queryClient = useQueryClient()
   const [fixing, setFixing] = useState<FixTarget | null>(null)
@@ -42,12 +42,12 @@ export function AttentionPage() {
         </div>
       </header>
       {data.length === 0 && <p className="notice">Nothing to fix. Every track that was tried has downloaded.</p>}
-      {busy && <p className="notice">A job is running, so tracks can't be changed until it finishes or is stopped.</p>}
       {problem && (
         <p className="error-text" role="alert">
           {problem.message}
         </p>
       )}
+      <ReviewList />
       {data.map((group) => (
         <section key={group.id}>
           <div className="section-header">
@@ -102,7 +102,7 @@ export function AttentionPage() {
                         className="button quiet"
                         aria-label={`Try ${track.title} again`}
                         title="Clears the problem so the next download searches for it again"
-                        disabled={busy || retry.isPending}
+                        disabled={retry.isPending}
                         onClick={() => retry.mutate({ playlistId: group.id, track })}
                       >
                         Try again

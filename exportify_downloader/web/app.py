@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import datetime as dt
 import json
 import os
 import socket
@@ -16,22 +17,31 @@ from typing import Any, AsyncIterator, Dict, List, Literal, Optional
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..core.csv_work_state import replace_with_retry
+from ..core.backup import backup_dir, list_backups, make_backup, restore_backup, try_daily_backup
 from ..core.env_file import load_env_file
+from ..core.file_scan import scan_files
+from ..core.library_db import (
+    LibraryBusy,
+    LibraryDB,
+    LibraryProblem,
+    library_lock,
+    new_library,
+)
 from ..core.utils import parse_rate_limit, shorten_error_message
 from ..launcher.config import (
     apply_default_cookies,
     load_config,
     resolve_cookies_file,
+    save_config,
     settings_from_config,
     ydl_kwargs_from_settings,
 )
 from .importer import MAX_UPLOAD_BYTES, Importer
 from .jobs import JobManager, JobsBusy
-from .library import Library, LibraryError
+from .library import Library, LibraryError, display_name
 from .search import search_tracks
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -68,11 +78,18 @@ class ApplyRequest(BaseModel):
     items: List[ImportItem] = Field(min_length=1)
 
 
+class ReviewRequest(BaseModel):
+    action: Literal["use", "ignore"]
+
+
+class RestoreRequest(BaseModel):
+    name: str
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    CsvPath: str
-    CsvFolder: str
+    Playlist: str
     DurationTolerance: int = Field(ge=0, le=120)
     SearchResults: int = Field(ge=1, le=50)
     DownloadEnabled: bool
@@ -101,11 +118,12 @@ def settings_problem(settings: Dict[str, Any]) -> str:
     return ""
 
 
-def create_app(playlists_dir: Path, config_path: Path, port: int, dev: bool = False) -> FastAPI:
+def create_app(config_path: Path, port: int, dev: bool = False) -> FastAPI:
     load_env_file(ROOT / ".env")
-    library = Library(playlists_dir, [ROOT, playlists_dir])
+    db = LibraryDB(ROOT)
+    library = Library(db, [ROOT])
     jobs = JobManager(ROOT, config_path, ROOT / "run_logs")
-    importer = Importer(library, ROOT / "run_logs")
+    importer = Importer(library)
     search_lock = threading.Lock()
 
     @asynccontextmanager
@@ -136,6 +154,14 @@ def create_app(playlists_dir: Path, config_path: Path, port: int, dev: bool = Fa
     async def jobs_busy(_: Request, __: JobsBusy) -> JSONResponse:
         return JSONResponse({"detail": BUSY_MESSAGE}, status_code=409)
 
+    @app.exception_handler(LibraryProblem)
+    async def library_problem(_: Request, exc: LibraryProblem) -> JSONResponse:
+        return JSONResponse({"detail": str(exc), "library": exc.kind}, status_code=503)
+
+    @app.exception_handler(LibraryBusy)
+    async def library_busy(_: Request, exc: LibraryBusy) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=409)
+
     def current_settings() -> Dict[str, Any]:
         try:
             return settings_from_config(load_config(config_path))
@@ -153,8 +179,7 @@ def create_app(playlists_dir: Path, config_path: Path, port: int, dev: bool = Fa
     @app.patch("/api/playlists/{playlist_id}/tracks/{row_key}")
     def update_track(playlist_id: str, row_key: str, body: TrackUpdate) -> Dict[str, Any]:
         url = body.url if body.action == "link" else None
-        with jobs.idle():
-            return library.update_track(playlist_id, row_key, url, body.title, body.duration)
+        return library.update_track(playlist_id, row_key, url, body.title, body.duration)
 
     @app.get("/api/audio/{playlist_id}/{row_key}")
     def audio(playlist_id: str, row_key: str) -> FileResponse:
@@ -163,6 +188,79 @@ def create_app(playlists_dir: Path, config_path: Path, port: int, dev: bool = Fa
     @app.get("/api/attention")
     def attention() -> List[Dict[str, Any]]:
         return library.attention()
+
+    @app.get("/api/review")
+    def reviews() -> List[Dict[str, Any]]:
+        return library.reviews()
+
+    @app.post("/api/review/{file_id}")
+    def review(file_id: int, body: ReviewRequest) -> Dict[str, bool]:
+        library.review(file_id, use=body.action == "use")
+        return {"ok": True}
+
+    @app.get("/api/review/{file_id}/audio")
+    def review_audio(file_id: int) -> FileResponse:
+        return FileResponse(library.review_audio(file_id))
+
+    @app.get("/api/library")
+    def library_status() -> Dict[str, Any]:
+        """Whether the library can be used, and what it can be restored from."""
+        state, message = "ok", ""
+        try:
+            db.check()
+        except LibraryProblem as exc:
+            state, message = exc.kind, str(exc)
+        old_csvs = 0
+        if state == "missing":
+            found = library.playlists_dir.rglob("*.csv")
+            old_csvs = sum(not any(part.startswith("_") for part in p.relative_to(ROOT).parts) for p in found)
+        return {
+            "state": state,
+            "message": message,
+            "backups": list_backups(backup_dir(ROOT)),
+            "oldCsvFiles": old_csvs,
+        }
+
+    @app.post("/api/library/backup")
+    def back_up() -> Dict[str, str]:
+        db.check()
+        try:
+            return {"name": make_backup(db, "manual").name}
+        except OSError as exc:
+            raise HTTPException(500, f"The backup couldn't be saved: {exc}") from exc
+
+    @app.post("/api/library/restore")
+    def restore(body: RestoreRequest) -> Dict[str, bool]:
+        with jobs.idle():
+            try:
+                restore_backup(db, body.name)
+            except (LibraryProblem, LibraryBusy):
+                raise
+            except (OSError, RuntimeError) as exc:
+                raise HTTPException(500, str(exc)) from exc
+        return {"ok": True}
+
+    @app.post("/api/library/new")
+    def start_new_library() -> Dict[str, bool]:
+        """Only ever on request, and only when there is no library at all."""
+        try:
+            new_library(ROOT)
+        except LibraryProblem:
+            raise
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {"ok": True}
+
+    @app.post("/api/library/scan")
+    def scan() -> Dict[str, Any]:
+        with jobs.idle(), library_lock():
+            make_backup(db, "before-scan")
+            return scan_files(db, library.playlists_dir).as_json()
+
+    @app.get("/api/library/export")
+    def export() -> Response:
+        headers = {"Content-Disposition": f'attachment; filename="playlists_{dt.date.today():%Y%m%d}.zip"'}
+        return Response(library.export_zip(), media_type="application/zip", headers=headers)
 
     @app.post("/api/import/files")
     async def read_import(name: str, request: Request) -> List[Dict[str, Any]]:
@@ -198,10 +296,9 @@ def create_app(playlists_dir: Path, config_path: Path, port: int, dev: bool = Fa
 
     @app.post("/api/jobs", status_code=202)
     def start_jobs(body: JobRequest) -> Dict[str, bool]:
-        names = {p["id"]: p["name"] for p in library.playlists()}
-        paths = [(pid, library.csv_path(pid)) for pid in body.playlistIds]
-        for pid, path in paths:
-            jobs.add(body.kind, pid, names.get(pid, path.stem), path, body.limit)
+        playlists = [library.find(pid) for pid in body.playlistIds]
+        for found in playlists:
+            jobs.add(body.kind, str(found["id"]), display_name(found), body.limit)
         return {"ok": True}
 
     @app.post("/api/jobs/stop", status_code=202)
@@ -244,13 +341,18 @@ def create_app(playlists_dir: Path, config_path: Path, port: int, dev: bool = Fa
         problem = settings_problem(settings)
         if problem:
             raise HTTPException(400, problem)
+        if settings["Playlist"].strip():
+            try:
+                db.find_playlist(settings["Playlist"])
+            except LibraryProblem:
+                raise
+            except RuntimeError as exc:
+                raise HTTPException(400, str(exc).split("\n")[0]) from exc
         try:
             merged = {**load_config(config_path), **settings}
         except RuntimeError as exc:
             raise HTTPException(500, str(exc)) from exc
-        temp_path = config_path.with_suffix(".json.tmp")
-        temp_path.write_text(json.dumps(merged, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        replace_with_retry(temp_path, config_path)
+        save_config(config_path, {k: v for k, v in merged.items() if k not in {"CsvPath", "CsvFolder"}})
         return settings_response(settings)
 
     @app.get("/{path:path}")
@@ -277,7 +379,6 @@ def port_in_use(port: int) -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run the playlist downloader web app on this PC.")
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--playlists-dir", type=Path, default=ROOT / "playlists")
     parser.add_argument("--config-path", type=Path, default=ROOT / "downloader.config.json")
     parser.add_argument("--no-browser", action="store_true", help="Don't open the browser.")
     parser.add_argument("--dev", action="store_true", help="Also accept the Vite dev server (npm run dev).")
@@ -290,7 +391,14 @@ def main() -> int:
             webbrowser.open(url)
         return 1
 
-    app = create_app(args.playlists_dir.resolve(), args.config_path.resolve(), args.port, args.dev)
+    db = LibraryDB(ROOT)
+    try:
+        db.check()
+        try_daily_backup(db)
+    except LibraryProblem as exc:
+        print(f"{exc}\nThe app will offer to restore a backup.", flush=True)
+
+    app = create_app(args.config_path.resolve(), args.port, args.dev)
     if not args.no_browser:
         threading.Timer(1.5, webbrowser.open, [url]).start()
     print(f"Playlist downloader is running at {url}\nClose this window to stop it.", flush=True)

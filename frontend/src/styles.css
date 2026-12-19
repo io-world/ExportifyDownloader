@@ -1088,6 +1088,36 @@ summary {
   height: 32px;
 }
 
+a.button {
+  color: inherit;
+  text-decoration: none;
+}
+
+.backup-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: 640px;
+}
+
+.backup-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+}
+
+.backup-list li > div {
+  display: grid;
+  min-width: 0;
+}
+
+.file-list,
+code {
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 900px) {
   :root:has(.player) {
     --player-height: 132px;

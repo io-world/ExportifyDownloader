@@ -28,12 +28,10 @@ from ..core.csv_work_state import (
     STATUS_RESOLVED,
     STATUS_UNRESOLVED,
     is_removed,
-    prepare_work_csv,
-    read_csv,
-    write_csv,
 )
 from ..core.env_file import load_env_file
-from ..core.utils import classify_download_error, first_artist, log, shorten_error_message, utc_now
+from ..core.library_db import LibraryBusy, LibraryDB, LibraryProblem, RowChanged, library_lock, playlist_label
+from ..core.utils import classify_download_error, log, shorten_error_message, utc_now
 from ..core.yt_dlp_interface import RateLimitError, build_ydl_options
 from ..launcher.config import (
     DEFAULT_CONFIG_PATH,
@@ -43,6 +41,7 @@ from ..launcher.config import (
     settings_from_config,
     ydl_kwargs_from_settings,
 )
+from ..launcher.main import choose_playlists, open_library_or_explain, wanted_names
 
 LLM_MODEL = "claude-opus-5-5"
 AI_MIN_CONFIDENCE = 0.8
@@ -348,39 +347,15 @@ def resolve_row(
     return details, f"ai ({confidence:.2f}): {reason}"
 
 
-# ---------- CSV selection ----------
-
-def is_work_csv(path: Path) -> bool:
-    return path.stem.lower().endswith("_work")
-
-
-def target_csvs(script_dir: Path, settings: Dict[str, Any]) -> List[Path]:
-    csv_path_value = str(settings.get("CsvPath") or "").strip()
-    if csv_path_value:
-        files = [resolve_input_path(script_dir, csv_path_value)]
-    else:
-        folder = resolve_input_path(script_dir, str(settings.get("CsvFolder") or "").strip() or "./playlists")
-        if folder.is_file():
-            files = [folder]
-        elif folder.is_dir():
-            all_csvs = sorted((p for p in folder.glob("*.csv") if p.is_file()), key=lambda p: p.name.lower())
-            files = [p for p in all_csvs if not is_work_csv(p)] or [p for p in all_csvs if is_work_csv(p)]
-        else:
-            raise RuntimeError(f"CSV folder not found: {folder}")
-    for f in files:
-        if not f.exists():
-            raise RuntimeError(f"CSV not found: {f}")
-    return [f if is_work_csv(f) else prepare_work_csv(f) for f in files]
-
-
 # ---------- main ----------
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Find YouTube matches for rows the downloader left unresolved.")
     p.add_argument("--config-path", default=DEFAULT_CONFIG_PATH, help="Downloader JSON config (default: ./downloader.config.json).")
-    p.add_argument("--csv-path", default=None, help="One playlist CSV (source or _work); overrides the config.")
-    p.add_argument("--csv-folder", default=None, help="Folder of playlist CSVs; overrides the config.")
-    p.add_argument("--dry-run", action="store_true", help="Show matches without writing the CSV.")
+    which = p.add_mutually_exclusive_group()
+    which.add_argument("--playlist", action="append", help="Playlist name; can be repeated. Overrides the config.")
+    which.add_argument("--all", action="store_true", help="Every playlist, even if the config names one.")
+    p.add_argument("--dry-run", action="store_true", help="Show matches without saving them.")
     p.add_argument("--no-ai", action="store_true", help="Code checks only; never call Claude.")
     p.add_argument("--limit", type=int, default=0, help="Stop after this many unresolved rows (0 = all).")
     return p.parse_args()
@@ -388,19 +363,26 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
+    db = open_library_or_explain()
+    if db is None:
+        return 1
+    try:
+        with library_lock():
+            return run(args, db)
+    except (LibraryProblem, LibraryBusy) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+
+def run(args: argparse.Namespace, db: LibraryDB) -> int:
     script_dir = Path(__file__).resolve().parents[2]
     load_env_file(script_dir / ".env")
 
     try:
         settings = settings_from_config(load_config(resolve_input_path(script_dir, args.config_path)))
-        if args.csv_path:
-            settings["CsvPath"] = args.csv_path
-        if args.csv_folder:
-            settings["CsvPath"] = ""
-            settings["CsvFolder"] = args.csv_folder
         apply_default_cookies(settings, script_dir)
         ydl_kwargs = ydl_kwargs_from_settings(script_dir, settings)
-        csvs = target_csvs(script_dir, settings)
+        playlists = choose_playlists(db, wanted_names(args.playlist, args.all, settings))
     except RuntimeError as exc:
         print(str(exc), file=sys.stderr)
         return 1
@@ -415,16 +397,19 @@ def main() -> int:
     counts = {"code": 0, "ai": 0, "unresolved": 0}
     processed = 0
     stopped = False
-    for csv_file in csvs:
-        fieldnames, rows = read_csv(csv_file)
+    for playlist in playlists:
+        rows = db.load_rows(playlist["id"])
         pending = [
             r for r in rows
             if (r.get("download_status") or "").strip().lower() == STATUS_UNRESOLVED and not is_removed(r)
         ]
-        log(f"\n== {csv_file.name}: {len(pending)} unresolved")
+        log(f"\n== {playlist_label(playlist)}: {len(pending)} unresolved")
         for row in pending:
             if args.limit and processed >= args.limit:
                 break
+            row = db.load_row(row["_entry"]) or row  # it may have changed since this run started
+            if row["download_status"] != STATUS_UNRESOLVED:
+                continue
             processed += 1
             label = f"[{row.get('id', '?')}] {row.get('Artist Name(s)', '')} - {row.get('Track Name', '')}"
             try:
@@ -456,7 +441,10 @@ def main() -> int:
                     row["attempted_at"] = utc_now()
                     row["error_message"] = f"{NO_MATCH_MESSAGE} ({how})"[:300]
             if not args.dry_run:
-                write_csv(csv_file, fieldnames, rows)
+                try:
+                    db.save_row(row)
+                except RowChanged:
+                    log("    note: this track was changed meanwhile, so your change was kept")
             time.sleep(1.0)
         if stopped or (args.limit and processed >= args.limit):
             break

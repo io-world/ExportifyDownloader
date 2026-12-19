@@ -1,6 +1,6 @@
 # Metadata Tagging Guide
 
-This project writes metadata from CSV rows into downloaded audio files using ffmpeg. The same metadata-writing path is also used by `reconcile_metadata.py` to refresh tags for local files without downloading anything.
+This project writes metadata from the library into downloaded audio files using ffmpeg. The same metadata-writing path is also used by `reconcile_metadata.py` to refresh tags for local files without downloading anything.
 
 ## Cover Artwork
 
@@ -17,7 +17,7 @@ Artwork embedding is best-effort and non-blocking: if image embedding fails, tex
 
 ## Source Fields
 
-Metadata is derived from these CSV columns:
+Metadata is derived from these Exportify columns:
 
 - Track Name
 - Artist Name(s)
@@ -44,14 +44,15 @@ The script writes the following tag keys when values exist:
 - spotify_track_id
 - row_key
 - row_id
+- youtube_url
 - comment
 
 Notes:
 
-- `track` is row-aware and mirrors the persistent work CSV `id` when available.
+- `track` is row-aware and is the song's number in its playlist.
 - `spotify_track_id` is parsed from `Track URI`.
-- `row_key` is the explicit per-row identity key used by the work CSV.
-- `row_id` also stores the persistent work CSV `id`.
+- `row_key` is the explicit per-row identity key used by the library; the moved-file scan reads it.
+- `row_id` also stores that number.
 - `comment` stores both row and Spotify IDs.
 
 ## Windows Compatibility
@@ -66,11 +67,10 @@ To improve compatibility, the script writes both:
 
 Common reasons:
 
-- File was never retagged because `output_file` was empty for that row.
-- File name contains special characters and lookup logic misses it.
+- File was never tagged, for example because tagging failed (see the run log).
 - Explorer metadata cache has stale values.
 
-If `output_file` is blank but the audio file already exists on disk, first run `python -m exportify_downloader.scripts.reconcile` to restore the CSV path reference, then run `python -m exportify_downloader.scripts.reconcile_metadata` to refresh tags.
+Run `python -m exportify_downloader.scripts.reconcile_metadata "<playlist>"` to refresh tags.
 
 ## Validation Command
 

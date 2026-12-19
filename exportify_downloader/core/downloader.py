@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
-"""Download tracks from an Exportify CSV using yt-dlp and track progress in-place.
-
-This script uses work CSV as both input and state store.
-"""
+"""Download one playlist from the library with yt-dlp, saving progress after every track."""
 
 from __future__ import annotations
 
 import argparse
+import shutil
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -14,21 +12,15 @@ from typing import Any, Dict, List, Optional, Tuple
 from .matcher import choose_candidate
 from .csv_work_state import (
     ID_COLUMN,
-    OUTPUT_FOLDER_COLUMN,
     STATUS_DOWNLOADED,
     STATUS_ERROR,
     STATUS_RESOLVED,
     STATUS_RETRY,
     STATUS_UNRESOLVED,
-    TRACKING_COLUMNS,
-    ensure_row_ids,
-    ensure_row_keys,
-    ensure_tracking_columns,
     is_removed,
-    playlist_stem,
-    read_csv,
-    write_csv,
+    replace_with_retry,
 )
+from .library_db import LibraryBusy, LibraryDB, LibraryProblem, RowChanged, library_lock, open_library
 from .utils import (
     classify_download_error,
     first_artist,
@@ -55,8 +47,6 @@ from .yt_dlp_interface import (
     run_yt_dlp_json,
 )
 
-REQUIRED_COLUMNS = ["Track Name", "Artist Name(s)", "Track Duration (ms)"]
-
 # Exit code when the run stopped early because YouTube (or the network) is unavailable.
 # The launcher uses it to stop a batch instead of hammering the next playlist. (BSD EX_TEMPFAIL)
 EXIT_STOPPED_EARLY = 75
@@ -67,13 +57,9 @@ MAX_CONSECUTIVE_TRANSIENT_ERRORS = 3
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Download tracks from Exportify CSV and update the same CSV with progress."
+        description="Download one playlist from the library. Normally started by main.py."
     )
-    parser.add_argument(
-        "csv_path",
-        type=Path,
-        help="Path to Exportify CSV file.",
-    )
+    parser.add_argument("playlist_id", type=int, help="Playlist number in the library.")
     parser.add_argument(
         "--duration-tolerance",
         type=int,
@@ -90,13 +76,14 @@ def parse_args() -> argparse.Namespace:
         "--resolve-only",
         action="store_false",
         dest="download_enabled",
-        help="Resolve YouTube Music candidates into the work CSV without downloading audio.",
+        help="Save YouTube Music matches without downloading audio.",
     )
     parser.add_argument(
         "--force-redownload",
         action="store_true",
         help="Retry rows already marked downloaded.",
     )
+    parser.add_argument("--retry-errors", action="store_true", help="Also try rows that failed for good before.")
     parser.add_argument(
         "--cookies-from-browser",
         default="",
@@ -149,7 +136,7 @@ def parse_args() -> argparse.Namespace:
         "--id-order",
         choices=["default", "priority", "ascending", "descending"],
         default="default",
-        help="Process rows by persistent work CSV id order.",
+        help="Process rows by their number in the playlist.",
         dest="id_order",
     )
     return parser.parse_args()
@@ -166,11 +153,6 @@ def should_skip_row(row: Dict[str, str], force_redownload: bool) -> bool:
 
 def has_saved_resolution(row: Dict[str, str]) -> bool:
     return bool((row.get("youtube_url") or "").strip())
-
-
-def add_missing_tracking_values(row: Dict[str, str]) -> None:
-    for col in TRACKING_COLUMNS:
-        row.setdefault(col, "")
 
 
 def row_id_value(row: Dict[str, str]) -> Optional[int]:
@@ -206,14 +188,81 @@ def get_row_processing_order(rows: List[Dict[str, str]], id_order: str) -> List[
     return sorted(order, key=id_key)
 
 
-def resolve_row_output_dir(row: Dict[str, str], csv_path: Path, default_dir: Path) -> Path:
-    value = (row.get(OUTPUT_FOLDER_COLUMN) or "").strip()
-    if not value:
-        return default_dir
-    row_dir = Path(value)
-    if not row_dir.is_absolute():
-        row_dir = csv_path.parent / row_dir
-    return row_dir.resolve()
+# Two entries with the same artist and title share an MP3 if their lengths are this close.
+SAME_SONG_MAX_DELTA_MS = 3000
+
+
+def free_path(folder: Path, base_name: str, suffix: str) -> Path:
+    """A name nothing uses yet. Existing MP3s are never overwritten; they may hold DJ cue points."""
+    path = folder / f"{base_name}{suffix}"
+    number = 2
+    while path.exists():
+        path = folder / f"{base_name} ({number}){suffix}"
+        number += 1
+    return path
+
+
+def place_file(staged: Path, folder: Path, base_name: str) -> Path:
+    """Move a finished file into the playlist folder. rename() fails rather than overwriting on Windows."""
+    folder.mkdir(parents=True, exist_ok=True)
+    target = free_path(folder, base_name, staged.suffix)
+    staged.rename(target)
+    return target
+
+
+def shared_file(db: LibraryDB, row: Dict[str, Any], output_dir: Path, base_name: str) -> Optional[Path]:
+    """An MP3 another entry of this playlist already uses for the same song."""
+    for playlist_id, _, path in db.copies(row):
+        if playlist_id == row["_playlist"]:
+            return path
+    path = output_dir / f"{base_name}.mp3"
+    for other in db.entries_using(path) if path.is_file() else []:
+        lengths = [(r.get("Track Duration (ms)") or "").strip() for r in (row, other)]
+        if other["_playlist"] != row["_playlist"] or not all(length.isdigit() for length in lengths):
+            continue
+        if abs(int(lengths[0]) - int(lengths[1])) <= SAME_SONG_MAX_DELTA_MS:
+            return path
+    return None
+
+
+def copy_from_other_playlist(
+    db: LibraryDB, row: Dict[str, Any], output_dir: Path, base_name: str, staging: Path
+) -> Optional[Tuple[Path, str]]:
+    """Copy the song from another playlist and tag the copy for this one. Returns (copy, other playlist's name)."""
+    for playlist_id, name, source in db.copies(row):
+        if playlist_id == row["_playlist"]:
+            continue
+        staging.mkdir(parents=True, exist_ok=True)
+        staged = staging / f"{base_name}{source.suffix}"
+        shutil.copy2(source, staged)
+        embed_audio_metadata(staged, build_audio_metadata(row, metadata_row_id(row, 0)))
+        row["artwork_status"] = next((r["artwork_status"] for r in db.entries_using(source)), "")
+        return place_file(staged, output_dir, base_name), name
+    return None
+
+
+def record_download(db: LibraryDB, row: Dict[str, Any], path: Path, created: bool) -> None:
+    """Connect a finished MP3 to its row. A new file is removed again if the song was changed meanwhile."""
+    row["download_status"] = STATUS_DOWNLOADED
+    row["output_file"] = str(path.resolve())
+    row["attempted_at"] = utc_now()
+    row["error_message"] = ""
+    try:
+        db.save_row(row)
+    except RowChanged:
+        if created:
+            path.unlink(missing_ok=True)
+        raise
+
+
+def record_problem(db: LibraryDB, idx: int, row: Dict[str, Any], status: str, message: str) -> None:
+    row["download_status"] = status
+    row["attempted_at"] = utc_now()
+    row["error_message"] = message.strip()[:400]
+    try:
+        db.save_row(row)
+    except RowChanged:
+        log(f"[{idx}] note: this track was changed while it was being worked on, so your change was kept")
 
 
 def tag_downloaded_file(
@@ -222,7 +271,7 @@ def tag_downloaded_file(
     saved_file: Path,
     info: Dict[str, Any],
 ) -> None:
-    """Write CSV metadata and cover art. Failures are warnings; the audio is already saved."""
+    """Write metadata and cover art. Failures are warnings; the audio is already saved."""
     try:
         embed_audio_metadata(saved_file, build_audio_metadata(row, metadata_row_id(row, idx)))
     except Exception as exc:  # noqa: BLE001
@@ -245,10 +294,19 @@ def tag_downloaded_file(
 
 def main() -> int:
     args = parse_args()
+    try:
+        db = open_library()
+        with library_lock():
+            return run(args, db)
+    except (LibraryProblem, LibraryBusy) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
 
-    csv_path = args.csv_path.resolve()
-    if not csv_path.exists():
-        print(f"CSV not found: {csv_path}", file=sys.stderr)
+
+def run(args: argparse.Namespace, db: LibraryDB) -> int:
+    playlist = db.playlist(args.playlist_id)
+    if playlist is None:
+        print(f"There is no playlist number {args.playlist_id} in the library.", file=sys.stderr)
         return 1
 
     cookies_file: Optional[Path] = None
@@ -276,29 +334,10 @@ def main() -> int:
         "max_sleep_interval": args.max_sleep_interval,
     }
 
-    try:
-        fieldnames, rows = read_csv(csv_path)
-    except RuntimeError as exc:
-        print(str(exc), file=sys.stderr)
-        return 1
-
-    missing = [c for c in REQUIRED_COLUMNS if c not in fieldnames]
-    if missing:
-        print("Missing required CSV columns: " + ", ".join(missing), file=sys.stderr)
-        return 1
-
-    output_dir = csv_path.parent / playlist_stem(csv_path)
-    if any(not (row.get(OUTPUT_FOLDER_COLUMN) or "").strip() for row in rows):
-        output_dir.mkdir(parents=True, exist_ok=True)
-
-    fieldnames = ensure_tracking_columns(fieldnames)
-    for row in rows:
-        add_missing_tracking_values(row)
-    ensure_row_ids(rows)
-    ensure_row_keys(rows)
-
-    # Persist added columns immediately so CSV becomes the source of state.
-    write_csv(csv_path, fieldnames, rows)
+    rows = db.load_rows(args.playlist_id)
+    output_dir = db.output_dir(playlist)
+    # Files are finished here and then moved, so a stopped run can't leave half an MP3 in a playlist folder.
+    staging_root = db.root / "playlists" / "_downloading"
 
     processed = 0
     downloaded = 0
@@ -316,33 +355,16 @@ def main() -> int:
 
     for row_index in row_order:
         idx = row_index + 1
-        row = rows[row_index]
         if args.limit and processed >= args.limit:
             break
+        # Read it again: the app may have changed it since this run started.
+        row = db.load_row(rows[row_index]["_entry"])
+        if row is None:
+            continue
 
         if is_removed(row):
             skipped += 1
             log(f"[{idx}] skip: no longer in playlist")
-            continue
-
-        status = (row.get("download_status") or "").strip().lower()
-        saved_resolution = has_saved_resolution(row)
-        error_message = (row.get("error_message") or "").strip()
-
-        # Older runs marked rate-limit/network failures as permanent errors; give them another go.
-        if status == STATUS_ERROR and error_message and classify_download_error(error_message):
-            row["download_status"] = STATUS_RETRY
-            status = STATUS_RETRY
-            write_csv(csv_path, fieldnames, rows)
-
-        if status == STATUS_RETRY and not error_message:
-            row["download_status"] = ""
-            status = ""
-            write_csv(csv_path, fieldnames, rows)
-
-        if status == STATUS_ERROR and not args.force_redownload:
-            skipped += 1
-            log(f"[{idx}] skip: previous permanent error ({shorten_error_message(error_message)})")
             continue
 
         if should_skip_row(row, args.force_redownload):
@@ -354,12 +376,58 @@ def main() -> int:
         artists = (row.get("Artist Name(s)") or "").strip()
         artist = first_artist(artists)
         duration_ms_raw = (row.get("Track Duration (ms)") or "").strip()
+        base_name = stable_base_name(artist, track)
+        staging = staging_root / str(row["_entry"])
+
+        if not args.force_redownload:
+            try:
+                existing = shared_file(db, row, output_dir, base_name)
+                other_copies = [] if existing else db.copies(row)
+                if (existing or other_copies) and not args.download_enabled:
+                    skipped += 1
+                    log(f"[{idx}] skip: already downloaded for another entry")
+                    continue
+                if existing:
+                    record_download(db, row, existing, created=False)
+                    log(f"[{idx}] downloaded: {artist} - {track} (same file as another entry in this playlist)")
+                elif other_copies:
+                    copied = copy_from_other_playlist(db, row, output_dir, base_name, staging)
+                    if copied is None:
+                        raise RuntimeError("The other playlist's file is gone")
+                    record_download(db, row, copied[0], created=True)
+                    log(f"[{idx}] downloaded: {artist} - {track} (copied from {copied[1]})")
+                if existing or other_copies:
+                    downloaded += 1
+                    processed += 1
+                    continue
+            except RowChanged:
+                skipped += 1
+                log(f"[{idx}] skip: changed while it was being worked on")
+                continue
+            except (OSError, RuntimeError) as exc:
+                log(f"[{idx}] warning: could not copy from another playlist, so downloading :: {shorten_error_message(str(exc))}")
+            finally:
+                shutil.rmtree(staging, ignore_errors=True)
+
+        status = (row.get("download_status") or "").strip().lower()
+        saved_resolution = has_saved_resolution(row)
+        error_message = (row.get("error_message") or "").strip()
+
+        # Older runs marked rate-limit/network failures as permanent errors; give them another go.
+        if status == STATUS_ERROR and error_message and classify_download_error(error_message):
+            status = STATUS_RETRY
+        if status == STATUS_RETRY and not error_message:
+            status = ""
+        if status == STATUS_ERROR and args.retry_errors:
+            status = ""
+
+        if status == STATUS_ERROR and not args.force_redownload:
+            skipped += 1
+            log(f"[{idx}] skip: previous permanent error ({shorten_error_message(error_message)})")
+            continue
 
         if not track or not artist or not duration_ms_raw.isdigit():
-            row["download_status"] = STATUS_ERROR
-            row["attempted_at"] = utc_now()
-            row["error_message"] = "Missing track, artist, or valid duration"
-            write_csv(csv_path, fieldnames, rows)
+            record_problem(db, idx, row, STATUS_ERROR, "Missing track, artist, or valid duration")
             failed += 1
             processed += 1
             log(f"[{idx}] error: invalid row metadata")
@@ -369,9 +437,13 @@ def main() -> int:
         query = f"{artist} {track}"
 
         try:
-            if saved_resolution and status in {STATUS_RESOLVED, STATUS_RETRY} and not args.force_redownload:
+            if saved_resolution and status in {STATUS_RESOLVED, STATUS_RETRY, STATUS_DOWNLOADED} and not args.force_redownload:
                 url = str(row.get("youtube_url") or "").strip()
                 title = str(row.get("selected_title") or "").strip()
+                if not args.download_enabled:
+                    skipped += 1
+                    log(f"[{idx}] skip: already has a match")
+                    continue
                 if status == STATUS_RETRY:
                     log(f"[{idx}] retrying saved resolution: {artist} - {track} <- {title or url}")
                 else:
@@ -387,14 +459,8 @@ def main() -> int:
                     args.duration_tolerance,
                 )
                 if picked is None:
-                    row["download_status"] = STATUS_UNRESOLVED
-                    row["attempted_at"] = utc_now()
-                    row["error_message"] = f"No match within {args.duration_tolerance}s"
-                    row["youtube_url"] = ""
-                    row["selected_title"] = ""
-                    row["selected_duration_s"] = ""
-                    row["duration_delta_s"] = ""
-                    write_csv(csv_path, fieldnames, rows)
+                    # An earlier link is kept: a search that finds nothing is no reason to forget it.
+                    record_problem(db, idx, row, STATUS_UNRESOLVED, f"No match within {args.duration_tolerance}s")
                     unresolved += 1
                     processed += 1
                     consecutive_transient = 0
@@ -407,10 +473,7 @@ def main() -> int:
                 candidate_duration = candidate.get("duration")
 
                 if not url:
-                    row["download_status"] = STATUS_ERROR
-                    row["attempted_at"] = utc_now()
-                    row["error_message"] = "Matched candidate missing URL"
-                    write_csv(csv_path, fieldnames, rows)
+                    record_problem(db, idx, row, STATUS_ERROR, "Matched candidate missing URL")
                     failed += 1
                     processed += 1
                     log(f"[{idx}] error: match missing URL")
@@ -423,7 +486,7 @@ def main() -> int:
                 row["duration_delta_s"] = str(delta)
                 row["attempted_at"] = utc_now()
                 row["error_message"] = ""
-                write_csv(csv_path, fieldnames, rows)
+                db.save_row(row)
                 resolved += 1
                 consecutive_transient = 0
 
@@ -432,37 +495,39 @@ def main() -> int:
                     log(f"[{idx}] resolved: {artist} - {track} <- {title}")
                     continue
 
-            base_name = stable_base_name(artist, track)
-            row_output_dir = resolve_row_output_dir(row, csv_path, output_dir)
-            row_output_dir.mkdir(parents=True, exist_ok=True)
-            output_template = str(row_output_dir / f"{base_name}.%(ext)s")
             log(f"[{idx}] downloading: {artist} - {track} <- {title}")
+            staging.mkdir(parents=True, exist_ok=True)
+            staged_file, info = download_audio(url, str(staging / f"{base_name}.%(ext)s"), **ydl_settings)
+            if staged_file is None:
+                staged_file = resolve_downloaded_file(staging, base_name)
+            if staged_file is None:
+                raise RuntimeError("Download finished but no audio file was found")
 
-            saved_file, info = download_audio(url, output_template, **ydl_settings)
-            if saved_file is None:
-                saved_file = resolve_downloaded_file(row_output_dir, base_name)
-            if saved_file is None:
-                raise RuntimeError(f"Download finished but no audio file was found in {row_output_dir}")
+            own_file = Path(row["output_file"]) if row["output_file"] else None
+            redo = args.force_redownload and own_file is not None and own_file.is_file()
+            if redo and own_file is not None and own_file.suffix.lower() == staged_file.suffix.lower():
+                replace_with_retry(staged_file, own_file)
+                saved_file, created = own_file, False
+            else:
+                saved_file, created = place_file(staged_file, output_dir, base_name), True
 
             # Record the download before tagging so a tagging failure can't orphan the file.
-            row["download_status"] = STATUS_DOWNLOADED
-            row["output_file"] = str(saved_file.resolve())
-            row["attempted_at"] = utc_now()
-            row["error_message"] = ""
-            write_csv(csv_path, fieldnames, rows)
-
+            record_download(db, row, saved_file, created)
             tag_downloaded_file(idx, row, saved_file, info)
-            write_csv(csv_path, fieldnames, rows)
+            try:
+                db.save_row(row)
+            except RowChanged:
+                pass  # the download itself is already saved; only the artwork note is lost
             downloaded += 1
             processed += 1
             consecutive_transient = 0
             log(f"[{idx}] downloaded: {artist} - {track}")
 
+        except RowChanged:
+            skipped += 1
+            log(f"[{idx}] skip: changed while it was being worked on, so your change was kept")
         except RateLimitError as exc:
-            row["download_status"] = STATUS_RETRY
-            row["attempted_at"] = utc_now()
-            row["error_message"] = str(exc).strip()[:400]
-            write_csv(csv_path, fieldnames, rows)
+            record_problem(db, idx, row, STATUS_RETRY, str(exc))
             rate_limited += 1
             processed += 1
             stop_reason = "session rate-limited; rerun later to retry"
@@ -470,10 +535,7 @@ def main() -> int:
             log("Stopping run early because the current YouTube session is rate-limited.")
             break
         except TransientError as exc:
-            row["download_status"] = STATUS_RETRY
-            row["attempted_at"] = utc_now()
-            row["error_message"] = str(exc).strip()[:400]
-            write_csv(csv_path, fieldnames, rows)
+            record_problem(db, idx, row, STATUS_RETRY, str(exc))
             retry_later += 1
             processed += 1
             consecutive_transient += 1
@@ -483,14 +545,16 @@ def main() -> int:
                 log(f"Stopping run early after {consecutive_transient} network errors in a row.")
                 break
         except Exception as exc:  # noqa: BLE001
-            row["download_status"] = STATUS_ERROR
-            row["attempted_at"] = utc_now()
-            row["error_message"] = str(exc).strip()[:400]
-            write_csv(csv_path, fieldnames, rows)
+            record_problem(db, idx, row, STATUS_ERROR, str(exc))
             failed += 1
             processed += 1
             consecutive_transient = 0
             log(f"[{idx}] error: {artist} - {track} :: {shorten_error_message(str(exc))}")
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
+
+    if staging_root.is_dir() and not any(staging_root.iterdir()):
+        staging_root.rmdir()
 
     log("\nRun complete")
     log(f"  resolved:   {resolved}")
@@ -502,7 +566,6 @@ def main() -> int:
     log(f"  retry:      {retry_later}")
     if stop_reason:
         log(f"  stopped:    {stop_reason}")
-    log(f"  csv:        {csv_path}")
     log(f"  out dir:    {output_dir}")
     return EXIT_STOPPED_EARLY if stop_reason else 0
 
