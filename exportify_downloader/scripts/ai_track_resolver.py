@@ -46,6 +46,7 @@ from ..launcher.config import (
 LLM_MODEL = "claude-opus-5-5"
 AI_MIN_CONFIDENCE = 0.8
 VERIFY_TOP_N = 3
+SEARCH_RESULTS_PER_QUERY = 10
 NO_MATCH_MESSAGE = "ai_track_resolver: no match"
 VERSION_SUFFIX = re.compile(r"\s+-\s+.*$")  # "Promise - Saturna Remix" -> "Promise"
 
@@ -82,6 +83,9 @@ def _ydl_opts(ydl_kwargs: Dict[str, Any], flat: bool) -> Dict[str, Any]:
     opts["skip_download"] = True
     if flat:
         opts["extract_flat"] = True
+        # YouTube Music search pages scroll forever (hundreds of loosely related hits);
+        # the useful ones are at the top.
+        opts["playlistend"] = SEARCH_RESULTS_PER_QUERY
     return opts
 
 
@@ -115,14 +119,23 @@ def gather_candidates(row: Dict[str, str], ydl_kwargs: Dict[str, Any]) -> List[D
         info = _extract(url, opts)
         for entry in (info or {}).get("entries") or []:
             vid = entry.get("id")
-            if not vid or vid in seen or len(vid) != 11:
+            if not vid or len(vid) != 11:
                 continue  # skip albums/playlists/channels
-            seen[vid] = {
+            fresh = {
                 "id": vid,
                 "title": entry.get("title") or "",
                 "channel": entry.get("channel") or entry.get("uploader") or "",
                 "duration": entry.get("duration"),
             }
+            known = seen.get(vid)
+            if known is None:
+                seen[vid] = fresh
+            else:
+                # YouTube Music flat results carry no channel/duration; a later plain
+                # YouTube hit for the same video does, so fill the gaps instead of dropping it.
+                for key, value in fresh.items():
+                    if value and not known.get(key):
+                        known[key] = value
     return list(seen.values())
 
 
@@ -160,15 +173,44 @@ def artist_confirmed(details: Dict[str, Any], row_artists: List[str], track: str
     return False
 
 
+VARIANT_WORDS = (
+    "remix", "live", "cover", "nightcore", "sped", "slowed", "reverb", "edit", "vip",
+    "bootleg", "flip", "mix", "set", "instrumental", "acapella", "karaoke", "8d", "extended",
+)
+TITLE_MATCH_MAX_DELTA_S = 3
+
+
+def title_confirmed(cand: Dict[str, Any], row_artists: List[str], track: str, expected_s: int) -> bool:
+    """Label/fan uploads with no artist metadata ("Truth & Dub Princess - DRIFT" on UKF Dubstep).
+    Accept only if the title names the lead artist and the track, the duration is within a few
+    seconds, and the title has no version words the Spotify track name doesn't."""
+    if not row_artists or not duration_ok(cand.get("duration"), expected_s, TITLE_MATCH_MAX_DELTA_S):
+        return False
+    title = cand.get("title") or ""
+    flat = norm(title)
+    if norm(row_artists[0]) not in flat or norm(base_title(track)) not in flat:
+        return False
+    title_words = set(re.findall(r"[a-z0-9]+", title.casefold()))
+    track_words = set(re.findall(r"[a-z0-9]+", track.casefold()))
+    return not any(w in title_words and w not in track_words for w in VARIANT_WORDS)
+
+
+def duration_ok(duration: Any, expected_s: int, tolerance: int) -> bool:
+    return isinstance(duration, (int, float)) and abs(duration - expected_s) <= tolerance
+
+
 def shortlist(cands: List[Dict[str, Any]], track: str, expected_s: int, tolerance: int) -> List[Dict[str, Any]]:
+    """Title matches whose duration fits or is unknown (flat YouTube Music results have none;
+    fetch_details fills it in). Known-good durations first, then search order."""
     want = norm(base_title(track))
+    if not want:
+        return []
     picks = [
         c for c in cands
-        if isinstance(c.get("duration"), (int, float))
-        and abs(c["duration"] - expected_s) <= tolerance
-        and want and want in norm(c["title"])
+        if want in norm(c["title"])
+        and (c.get("duration") is None or duration_ok(c["duration"], expected_s, tolerance))
     ]
-    return sorted(picks, key=lambda c: abs(c["duration"] - expected_s))
+    return sorted(picks, key=lambda c: abs(c["duration"] - expected_s) if c.get("duration") is not None else tolerance + 1)
 
 
 # ---------- Claude fallback ----------
@@ -267,13 +309,23 @@ def resolve_row(
         if not details:
             continue
         fetched[cand["id"]] = details
-        if artist_confirmed(details, artists, track):
+        if duration_ok(details.get("duration"), expected_s, tolerance) and artist_confirmed(details, artists, track):
             return details, "code"
+
+    # No official/Topic upload confirmed: take an "Artist - Title" upload with a near-exact duration.
+    for cand in shortlist(cands, track, expected_s, tolerance):
+        cand = fetched.get(cand["id"], cand)
+        if title_confirmed(cand, artists, track, expected_s):
+            return cand, "code (title)"
 
     if not use_ai:
         return None, f"no verified match ({len(cands)} candidates)"
 
-    enriched = [fetched.get(c["id"], c) for c in cands]
+    # Claude sees only the first 25: lead with verified details, then hits that show channel/duration.
+    enriched = sorted(
+        (fetched.get(c["id"], c) for c in cands),
+        key=lambda c: (c["id"] not in fetched, c.get("duration") is None),
+    )
     reply, note = ask_claude(row, expected_s, enriched)
     if reply is None:
         return None, note
