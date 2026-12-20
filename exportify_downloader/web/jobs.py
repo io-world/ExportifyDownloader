@@ -112,7 +112,7 @@ class JobManager:
         return None if job is None else {k: v for k, v in job.items() if k != "limit"}
 
     def _command(self, job: Dict[str, Any]) -> List[str]:
-        script = "main.py" if job["kind"] == "download" else "tools/ai_track_resolver.py"
+        script = "main.py" if job["kind"] == "download" else "tools/library/ai_track_resolver.py"
         command = [sys.executable, "-u", script, "--config-path", str(self.config_path), "--playlist", f"id:{job['playlistId']}"]
         if job["kind"] == "match":
             command.append("--no-ai")

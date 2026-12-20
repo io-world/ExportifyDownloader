@@ -9,7 +9,7 @@ from mutagen.mp3 import MP3
 
 def main() -> int:
     if len(sys.argv) != 2:
-        print("Usage: python tools/check_tags.py <file.mp3>")
+        print("Usage: python tools/files/check_tags.py <file.mp3>")
         return 1
     path = sys.argv[1]
 

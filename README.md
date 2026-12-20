@@ -89,11 +89,20 @@ The first start builds the front end and needs Node.js 22.22 or newer. After cha
 
 ## Run
 
-Add playlists in the app first. Then `run.bat`, or this command from the project folder, downloads the playlist chosen in the settings, or all of them if none is chosen:
+Add playlists in the app first. Then `tools\run.bat`, or this command from the project folder, downloads the playlist chosen in the settings, or all of them if none is chosen:
 
 ```bash
 python main.py
 ```
+
+## Command-Line Tools
+
+Everything you need day to day is in the app. A few extra jobs, such as a completion report, refreshing tags, or checking the BPM of a folder, are only available from the command line. They are grouped in `tools/`:
+
+- `tools/library/`: tools that read or change the library.
+- `tools/files/`: tools for any MP3 or folder. They don't use the library.
+
+[`tools/TOOLS.md`](tools/TOOLS.md) lists each one and says whether the app already does it.
 
 ## Config File
 
@@ -143,20 +152,14 @@ Default config currently ships with:
 - Metadata `track` is set to the song's number in its playlist.
 - Additional tags include `row_id`, `row_key`, `spotify_track_id`, `youtube_url`, and combined `comment`.
 - For Windows compatibility, tags are written at both container and stream metadata levels.
-- `reconcile_metadata.py` can backfill artwork for existing files using local sidecar thumbnails or by refetching the best thumbnail URL from each row's `youtube_url`.
+- `tools/library/refresh_tags.py` can backfill artwork for existing files using local sidecar thumbnails or by refetching the best thumbnail URL from each row's `youtube_url`.
 
 ## Project Files
 
 - `main.py`: Root launcher wrapper.
-- `tools/playlist_download_report.py`: Summarize every playlist and list tracks without an MP3 in a CSV.
-- `tools/download_missing_tracks.py`: Download every track without an MP3, including ones that failed before.
-- `exportify_downloader/scripts/reconcile.py`: Find moved or renamed MP3s.
-- `exportify_downloader/scripts/reconcile_metadata.py`: Refresh tags and artwork of downloaded MP3s.
+- `tools/library/`: Command-line tools that use the library: report, download missing, find moved files, refresh tags, AI resolver. See `tools/TOOLS.md`.
+- `tools/files/`: Utilities for any MP3 or folder: check tags, download one URL, find new tracks, BPM analysis.
 - `exportify_downloader/scripts/migrate_to_db.py`: One-time move from the old CSV files.
-- `tools/check_tags.py`: One-off utility to inspect ID3 tags on a single file.
-- `tools/download_youtube_music_url.py`: One-off utility to download a single YouTube or YouTube Music track with config defaults.
-- `tools/find_new_tracks.py`: Compare a newly downloaded folder against an original library folder and report likely missing tracks.
-- `tools/bpm_analysis.py`: Estimate BPM across a folder using multiple analyzers and write a comparison CSV.
 - `exportify_downloader/launcher/`: Packaged launcher config, runner, and main orchestration.
 - `exportify_downloader/core/`: Packaged downloader, library database, PostgreSQL server, backups, file scan, matcher, metadata, yt-dlp, and utility logic.
 - `exportify_downloader/scripts/`: Packaged maintenance script implementations.

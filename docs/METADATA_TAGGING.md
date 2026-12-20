@@ -70,7 +70,7 @@ Common reasons:
 - File was never tagged, for example because tagging failed (see the run log).
 - Explorer metadata cache has stale values.
 
-Run `python -m exportify_downloader.scripts.reconcile_metadata "<playlist>"` to refresh tags.
+Run `python tools/library/refresh_tags.py "<playlist>"` to refresh tags.
 
 ## Validation Command
 

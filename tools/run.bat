@@ -2,7 +2,8 @@
 setlocal enableextensions
 
 :: ---- Config ----
-set "SCRIPT_DIR=%~dp0"
+:: The project folder is one level above tools\
+for %%I in ("%~dp0..") do set "SCRIPT_DIR=%%~fI\"
 set "LOG_DIR=%SCRIPT_DIR%run_logs"
 set "PYTHON_SCRIPT=%SCRIPT_DIR%main.py"
 set "VENV_ACTIVATE=%SCRIPT_DIR%.venv\Scripts\activate.bat"

@@ -61,7 +61,7 @@ python main.py --playlist "3_dnb_dance_floor" --force-redownload
 If audio files exist and you only want metadata updates:
 
 ```bash
-python -m exportify_downloader.scripts.reconcile_metadata "3_dnb_dance_floor"
+python tools/library/refresh_tags.py "3_dnb_dance_floor"
 ```
 
 ## 4) Find Moved Files
@@ -69,7 +69,7 @@ python -m exportify_downloader.scripts.reconcile_metadata "3_dnb_dance_floor"
 After moving or renaming MP3s or folders, use **Find moved files** in Settings, or:
 
 ```powershell
-.\.venv\Scripts\python.exe -m exportify_downloader.scripts.reconcile
+.\.venv\Scripts\python.exe .\tools\library\find_moved_files.py
 ```
 
 It reads the song ID inside each MP3. A file is reconnected only when its recorded location is empty and exactly one file fits. Other likely matches go to **Files to review** in the app.
@@ -77,8 +77,8 @@ It reads the song ID inside each MP3. A file is reconnected only when its record
 Report what's missing, then download it, including tracks that failed before:
 
 ```powershell
-.\.venv\Scripts\python.exe .\tools\playlist_download_report.py
-.\.venv\Scripts\python.exe .\tools\download_missing_tracks.py
+.\.venv\Scripts\python.exe .\tools\library\playlist_download_report.py
+.\.venv\Scripts\python.exe .\tools\library\download_missing_tracks.py
 ```
 
 ## 5) Health Checks

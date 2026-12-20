@@ -24,7 +24,8 @@ Importing a CSV can add songs, or mark them as no longer in the playlist. It nev
 - `exportify_downloader/core/downloader.py`: packaged core downloader, matcher coordinator, and metadata writer
 - `exportify_downloader/scripts/reconcile.py`: command-line version of the moved-file scan
 - `exportify_downloader/scripts/reconcile_metadata.py`: packaged metadata-only maintenance utility for existing local files
-- `tools/`: one-off and maintenance utility scripts (`check_tags.py`, `download_youtube_music_url.py`, `find_new_tracks.py`, `bpm_analysis.py`, and playlist report/download commands)
+- `tools/library/`: command-line tools that use the library (resolver, report, download missing, find moved files, refresh tags); thin wrappers around `exportify_downloader/scripts/`
+- `tools/files/`: utilities for any MP3 or folder that do not use the library (`check_tags.py`, `download_youtube_music_url.py`, `find_new_tracks.py`, `bpm_analysis.py`)
 - `downloader.config.json`: default settings for the Python launcher
 - `README.md`: user-facing overview and basic usage
 - `docs/MAINTENANCE.md`: operational recipes and recovery steps

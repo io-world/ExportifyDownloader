@@ -553,8 +553,10 @@ def run(args: argparse.Namespace, db: LibraryDB) -> int:
         finally:
             shutil.rmtree(staging, ignore_errors=True)
 
-    if staging_root.is_dir() and not any(staging_root.iterdir()):
+    try:
         staging_root.rmdir()
+    except OSError:
+        pass  # missing, still in use by another run, or held by OneDrive; harmless to leave
 
     log("\nRun complete")
     log(f"  resolved:   {resolved}")

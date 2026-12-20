@@ -25,7 +25,7 @@ web-research column if unset). A key set in the shell overrides the file.
 
 USAGE
 -----
-python tools/bpm_analysis.py [input_folder] [output_results.csv] [--min-bpm 88] [--fresh]
+python tools/files/bpm_analysis.py [input_folder] [output_results.csv] [--min-bpm 88] [--fresh]
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
