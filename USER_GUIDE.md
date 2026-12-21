@@ -10,7 +10,7 @@ This guide covers everything you can do in the app, from adding a playlist to do
 
 The first start takes a few minutes, because it sets up the library database. After that it starts in seconds.
 
-The menu on the left has the pages **Playlists**, **Needs attention**, **Downloads**, **Schedules**, **Exportify files** and **Settings**. At the bottom are this **Guide** and **Versions**.
+The menu on the left has the pages **Playlists**, **Needs attention**, **Downloads**, **Schedules** and **Exportify files**. At the bottom are **Settings**, this **Guide** and **Versions**.
 
 ## Adding a playlist
 

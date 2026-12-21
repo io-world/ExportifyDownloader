@@ -12,7 +12,6 @@ const LINKS: { to: string; label: string; icon: IconName }[] = [
   { to: '/downloads', label: 'Downloads', icon: 'download' },
   { to: '/schedules', label: 'Schedules', icon: 'clock' },
   { to: '/exportify', label: 'Exportify files', icon: 'file' },
-  { to: '/settings', label: 'Settings', icon: 'settings' },
 ]
 
 export function SideMenu() {
@@ -66,7 +65,11 @@ export function SideMenu() {
             {queue.length > 0 && <span>{queue.length} more in the queue</span>}
           </Link>
         )}
-        <nav className="menu-bottom" aria-label="About the app">
+        <nav className="menu-bottom" aria-label="Settings and help">
+          <NavLink to="/settings" onClick={() => setOpen(false)}>
+            <Icon name="settings" />
+            <span>Settings</span>
+          </NavLink>
           <NavLink to="/guide" onClick={() => setOpen(false)}>
             <Icon name="help" />
             <span>Guide</span>
