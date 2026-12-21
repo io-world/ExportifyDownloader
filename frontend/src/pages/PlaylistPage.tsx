@@ -5,7 +5,7 @@ import { api, type Status, type Track } from '../api'
 import { FixTrackDialog } from '../components/FixTrackDialog'
 import { Icon } from '../components/Icon'
 import { MoveToFolder } from '../components/MoveToFolder'
-import { DownloadButton, Progress } from '../components/PlaylistCard'
+import { DownloadButton, JobButton, Progress, RetryFailedButton } from '../components/PlaylistCard'
 import { STATUS_LABELS } from '../components/StatusBadge'
 import { TrackCard } from '../components/TrackCard'
 import { TrackTable, type SortKey } from '../components/TrackTable'
@@ -85,6 +85,15 @@ export function PlaylistPage({ id }: { id: string }) {
         </div>
         <div className="button-row">
           <ViewToggle view={view} onChange={setView} />
+          <JobButton
+            playlist={data}
+            kind="tags"
+            label="Refresh tags"
+            runningLabel="Refreshing tags..."
+            title="Rewrite the title, artist, album and cover art in this playlist's MP3s, without downloading"
+            disabled={(data.counts.downloaded ?? 0) === 0}
+          />
+          <RetryFailedButton playlist={data} />
           <DownloadButton playlist={data} />
         </div>
       </header>

@@ -19,7 +19,7 @@ export interface Track {
 export interface Playlist {
   id: string
   name: string
-  /** Unique name for run.bat, such as "Wandy/trap_(wandy)". */
+  /** Folder and name, such as "Wandy/trap_(wandy)". */
   label: string
   folder: string
   /** Songs in the playlist now; removed ones are counted separately. */
@@ -41,7 +41,7 @@ export interface SearchResult {
   url: string
 }
 
-export type JobKind = 'download' | 'match' | 'match_ai'
+export type JobKind = 'download' | 'retry_failed' | 'match' | 'match_ai' | 'tags'
 
 export interface Job {
   id: number
@@ -115,7 +115,6 @@ export interface LibraryStatus {
   state: 'ok' | 'missing' | 'damaged'
   message: string
   backups: Backup[]
-  oldCsvFiles: number
 }
 
 export interface ScanResult {

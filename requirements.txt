@@ -2,10 +2,9 @@
 git+https://github.com/yt-dlp/yt-dlp.git
 yt-dlp-ejs  # YouTube JS challenge solver; required for cookie (logged-in) downloads
 deno        # JS runtime yt-dlp uses to run yt-dlp-ejs (installs deno.exe into the venv)
-mutagen  # tools/files/check_tags.py, tools/files/bpm_analysis.py
+mutagen  # reads the song ID inside MP3s for Find moved files
 
-# Optional, only for tools/files/bpm_analysis.py: librosa essentia anthropic bpm-detector
-# Optional, only for the AI fallback in tools/library/ai_track_resolver.py: anthropic
+# Optional, only for the app's Use AI button: anthropic
 
 # Note: ffmpeg is required by the downloader but is a system dependency,
 # not a pip package. Install ffmpeg separately and ensure it is on PATH.

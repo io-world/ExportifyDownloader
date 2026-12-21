@@ -1,6 +1,6 @@
 # Using the App
 
-This guide covers everything you can do in the app, from adding a playlist to downloading its songs. Everything happens in the app, so you never need the command line. (The command-line tools are described in `tools\TOOLS.md` in the project folder, for people who want them.)
+This guide covers everything you can do in the app, from adding a playlist to downloading its songs. Everything happens in the app.
 
 ## Starting and stopping
 
@@ -48,6 +48,8 @@ Open a playlist to see its songs. Its address is its folder and name in lowercas
 - **Sort by** changes the order. In the table view you can also press a column heading; press it again to reverse the order.
 - **Play** (on downloaded songs) plays the MP3 in the player at the bottom of the page. It has previous, next, a position bar and volume, and plays through the songs you can currently see.
 - **Search icon** (on songs that aren't downloaded) opens **Choose match**, see [Fixing a song](#fixing-a-song).
+- **Refresh tags** rewrites the title, artist, album and cover art in the playlist's MP3s from the library, without downloading anything. Use it if tags look wrong or blank, or covers are missing. It runs on the Downloads page like a download.
+- **Retry failed songs (N)** appears when the playlist has failed songs, see [Fixing a song](#fixing-a-song).
 
 ### What the statuses mean
 
@@ -58,7 +60,7 @@ Open a playlist to see its songs. Its address is its folder and name in lowercas
 | Not downloaded | Nothing has been tried yet. |
 | No match found | No YouTube Music result was close enough. The next download searches again, or you can choose a match yourself. |
 | Will retry | YouTube was limiting requests, or the network failed. The next download tries again. |
-| Failed | Something went wrong with this song, for example the video is unavailable. It's skipped until you fix it. |
+| Failed | Something went wrong with this song, for example the video is unavailable. It's skipped until you fix it or press **Retry failed songs**. |
 | File missing | The song was downloaded, but its MP3 is gone. The next download gets it again. |
 | No longer in playlist | You removed the song in Spotify. Its MP3 is kept, but it isn't downloaded. |
 
@@ -101,6 +103,7 @@ Each download is also saved as a text file in `run_logs\app_*.txt`.
 
   The song becomes **Ready to download**. Press **Download** on its playlist to get it.
 - **Try again** clears a **Failed** or **No match found** song, so the next download searches for it again.
+- **Retry failed songs (N)**, next to a playlist's name (and on its page), downloads the playlist like **Download** does, but also searches again for its failed songs instead of skipping them. Songs that fail again stay **Failed**; choose a match for those.
 
 ### Files to review
 

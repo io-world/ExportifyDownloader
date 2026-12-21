@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Refresh the tags and cover art of MP3s that are already downloaded, without downloading anything."""
+"""Refresh the tags and cover art of MP3s that are already downloaded, without downloading anything.
+
+The app runs this as its Refresh tags job, one playlist at a time.
+"""
 
 from __future__ import annotations
 
@@ -94,6 +97,7 @@ def run(args: argparse.Namespace, db: LibraryDB) -> int:
             errors += 1
             continue
         retagged += 1
+        print(f"[{idx}] tagged: {match.name}", flush=True)
 
         art_before = artwork_embedded
         try:
@@ -142,7 +146,8 @@ def run(args: argparse.Namespace, db: LibraryDB) -> int:
         f"artwork_missing_source={artwork_missing_source} "
         f"artwork_warnings={artwork_warnings} errors={errors}"
     )
-    return 1 if errors > 0 else 0
+    # Problems with single files are counted in the log; the job itself still finished.
+    return 0
 
 
 if __name__ == "__main__":

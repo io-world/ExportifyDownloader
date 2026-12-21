@@ -32,7 +32,6 @@ from ..core.library_db import (
     MoveRefused,
     library_lock,
     new_library,
-    playlist_label,
 )
 from ..core.utils import parse_rate_limit, shorten_error_message
 from ..launcher.config import (
@@ -62,7 +61,7 @@ class TrackUpdate(BaseModel):
 
 
 class JobRequest(BaseModel):
-    kind: Literal["download", "match", "match_ai"]
+    kind: Literal["download", "retry_failed", "match", "match_ai", "tags"]
     playlistIds: List[str] = Field(min_length=1)
     limit: int = Field(default=0, ge=0)
 
@@ -118,8 +117,7 @@ class PathsRequest(BaseModel):
 class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    # Playlist (which playlist tools\run.bat downloads) is a command-line setting:
-    # the app neither shows nor changes it, and saving keeps the config's value.
+    # No Playlist setting: every job names its playlist itself.
     DurationTolerance: int = Field(ge=0, le=120)
     SearchResults: int = Field(ge=1, le=50)
     DownloadEnabled: bool
@@ -250,15 +248,10 @@ def create_app(config_path: Path, port: int, dev: bool = False) -> FastAPI:
             db.check()
         except LibraryProblem as exc:
             state, message = exc.kind, str(exc)
-        old_csvs = 0
-        if state == "missing":
-            found = library.playlists_dir.rglob("*.csv")
-            old_csvs = sum(not any(part.startswith("_") for part in p.relative_to(ROOT).parts) for p in found)
         return {
             "state": state,
             "message": message,
             "backups": list_backups(backup_dir(ROOT)),
-            "oldCsvFiles": old_csvs,
         }
 
     @app.post("/api/library/backup")
@@ -298,21 +291,7 @@ def create_app(config_path: Path, port: int, dev: bool = False) -> FastAPI:
             return scan_files(db, library.playlists_dir).as_json()
 
     def change_folders(backup_reason: str, change: Any) -> Any:
-        """Run a move or rename with no download running anywhere, after a backup.
-
-        tools\\run.bat finds its playlist by "folder/name", so that setting follows the playlist.
-        """
-        try:
-            config = load_config(config_path)
-        except RuntimeError:
-            config = None
-        wanted = str((config or {}).get("Playlist") or "").strip()
-        target = None
-        if wanted:
-            try:
-                target = db.find_playlist(wanted)["id"]
-            except RuntimeError:
-                pass
+        """Run a move or rename with no download running anywhere, after a backup."""
         with jobs.idle(), library_lock(exclusive=True):
             make_backup(db, backup_reason)
             try:
@@ -321,11 +300,6 @@ def create_app(config_path: Path, port: int, dev: bool = False) -> FastAPI:
                 raise HTTPException(400, str(exc)) from exc
             except MoveRefused as exc:
                 raise HTTPException(409, str(exc)) from exc
-        if config is not None and target is not None:
-            try:
-                db.find_playlist(wanted)
-            except RuntimeError:
-                save_config(config_path, {**config, "Playlist": playlist_label(db.playlist(target))})
         write_copies_quietly()  # in case a copy couldn't follow its playlist
         return result
 
@@ -477,7 +451,7 @@ def create_app(config_path: Path, port: int, dev: bool = False) -> FastAPI:
             merged = {**load_config(config_path), **settings}
         except RuntimeError as exc:
             raise HTTPException(500, str(exc)) from exc
-        save_config(config_path, {k: v for k, v in merged.items() if k not in {"CsvPath", "CsvFolder"}})
+        save_config(config_path, {k: v for k, v in merged.items() if k not in {"CsvPath", "CsvFolder", "Playlist"}})
         return settings_response(settings)
 
     @app.get("/{path:path}")

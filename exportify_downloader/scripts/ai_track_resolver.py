@@ -454,5 +454,9 @@ def run(args: argparse.Namespace, db: LibraryDB) -> int:
         f"{counts['unresolved']} still unresolved."
     )
     if counts["code"] + counts["ai"] and not args.dry_run:
-        log("Run the downloader (tools\\run.bat) to download the newly resolved tracks.")
+        log("Press Download on the playlist to get the newly matched songs.")
     return 2 if stopped else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

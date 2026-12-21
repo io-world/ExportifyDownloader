@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { coverUrl, type Playlist } from '../api'
+import { coverUrl, type JobKind, type Playlist } from '../api'
 import { useJobs, useStartJobs } from '../jobs'
 import { usePlaylistPath } from '../urls'
 import { Icon } from './Icon'
@@ -34,6 +34,62 @@ export function DownloadButton({ playlist }: { playlist: Playlist }) {
         </p>
       )}
     </>
+  )
+}
+
+/** Starts a job other than a plain download for one playlist, showing when it's running or queued. */
+export function JobButton({
+  playlist,
+  kind,
+  label,
+  runningLabel,
+  title,
+  disabled = false,
+}: {
+  playlist: Playlist
+  kind: JobKind
+  label: string
+  runningLabel: string
+  title: string
+  disabled?: boolean
+}) {
+  const { active, queue } = useJobs()
+  const start = useStartJobs()
+  const isThis = (job: { kind: string; playlistId: string } | null) => job?.kind === kind && job.playlistId === playlist.id
+  const running = isThis(active)
+  const queued = queue.some(isThis)
+  return (
+    <>
+      <button
+        type="button"
+        className="button"
+        title={title}
+        disabled={disabled || running || queued || start.isPending}
+        onClick={() => start.mutate({ kind, ids: [playlist.id] })}
+      >
+        {running ? runningLabel : queued ? 'In the queue' : label}
+      </button>
+      {start.error && (
+        <p className="error-text" role="alert">
+          {start.error.message}
+        </p>
+      )}
+    </>
+  )
+}
+
+/** Retries a playlist's failed songs straight away. Shown only when it has some. */
+export function RetryFailedButton({ playlist }: { playlist: Playlist }) {
+  const failed = playlist.counts.error ?? 0
+  if (failed === 0) return null
+  return (
+    <JobButton
+      playlist={playlist}
+      kind="retry_failed"
+      label={`Retry failed songs (${failed})`}
+      runningLabel="Retrying..."
+      title="Download this playlist, searching again for the songs that failed instead of skipping them"
+    />
   )
 }
 

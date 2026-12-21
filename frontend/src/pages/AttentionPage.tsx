@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import { api, coverUrl, type PlaylistWithTracks, type Track } from '../api'
 import { FixTrackDialog, type FixTarget } from '../components/FixTrackDialog'
 import { ReviewList } from '../components/ReviewList'
+import { RetryFailedButton } from '../components/PlaylistCard'
 import { StatusBadge } from '../components/StatusBadge'
 import { useStartJobs } from '../jobs'
 import { usePlaylistPath } from '../urls'
@@ -56,8 +57,10 @@ export function AttentionPage() {
             <h2>
               <Link to={pathOf(group.id)}>{group.name}</Link> <span className="muted">({group.attention})</span>
             </h2>
-            {(group.counts.unresolved ?? 0) > 0 && (
-              <div className="button-row">
+            <div className="button-row">
+              <RetryFailedButton playlist={group} />
+              {(group.counts.unresolved ?? 0) > 0 && (
+                <>
                 <button
                   type="button"
                   className="button"
@@ -75,8 +78,9 @@ export function AttentionPage() {
                 >
                   Use AI
                 </button>
-              </div>
-            )}
+                </>
+              )}
+            </div>
           </div>
           <div className="attention-grid">
             {group.tracks.map((track) => (

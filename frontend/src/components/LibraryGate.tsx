@@ -34,14 +34,8 @@ export function LibraryGate({ children }: { children: ReactNode }) {
       <p className="muted">
         {data.message} {data.state === 'damaged' && 'The damaged file is kept when you restore.'}
       </p>
-      {data.oldCsvFiles > 0 && (
-        <p className="notice">
-          You have {data.oldCsvFiles} playlist CSV files from before the library database. To bring them in, close the app
-          and run: <code>python -m exportify_downloader.scripts.migrate_to_db</code>
-        </p>
-      )}
       <BackupList backups={data.backups} />
-      {data.state === 'missing' && data.backups.length === 0 && data.oldCsvFiles === 0 && (
+      {data.state === 'missing' && data.backups.length === 0 && (
         <button type="button" className="button" disabled={startNew.isPending} onClick={confirmNew}>
           Start a new library
         </button>

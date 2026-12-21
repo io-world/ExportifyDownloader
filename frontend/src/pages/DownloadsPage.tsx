@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { Link } from 'react-router'
-import { api, type FinishedJob } from '../api'
+import { api, type FinishedJob, type JobKind } from '../api'
 import { useJobs } from '../jobs'
 
 const RESULTS: Record<FinishedJob['result'], string> = {
@@ -10,6 +10,10 @@ const RESULTS: Record<FinishedJob['result'], string> = {
   limited: 'Stopped early',
   failed: 'Failed',
 }
+
+/** What a job's count means: songs downloaded, matched or tagged. */
+const doneWord = (kind: JobKind) =>
+  kind === 'tags' ? 'tagged' : kind === 'match' || kind === 'match_ai' ? 'matched' : 'done'
 
 export function DownloadsPage() {
   const { active, queue, finished, lines, stopping } = useJobs()
@@ -47,7 +51,7 @@ export function DownloadsPage() {
           <h2>{active.name}</h2>
           <p>{active.current || 'Starting...'}</p>
           <p className="muted">
-            {active.done} {active.kind === 'download' ? 'done' : 'matched'}, {active.problems} with problems
+            {active.done} {doneWord(active.kind)}, {active.problems} with problems
           </p>
         </section>
       ) : (
@@ -76,7 +80,7 @@ export function DownloadsPage() {
             {finished.map((job) => (
               <li key={job.id}>
                 <strong>{job.name}</strong> ({job.label}): {RESULTS[job.result]}. {job.done}{' '}
-                {job.kind === 'download' ? 'done' : 'matched'}, {job.problems} with problems.{' '}
+                {doneWord(job.kind)}, {job.problems} with problems.{' '}
                 {job.result !== 'stopped' && job.note}
               </li>
             ))}

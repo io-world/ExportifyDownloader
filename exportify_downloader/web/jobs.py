@@ -1,4 +1,4 @@
-"""Run the existing command-line tools one at a time and keep a live log."""
+"""Run downloads, matching and tag refreshes one at a time, each in its own process, and keep a live log."""
 
 from __future__ import annotations
 
@@ -18,7 +18,15 @@ from ..core.downloader import EXIT_STOPPED_EARLY
 RESOLVER_STOPPED = 2
 # Kept in the log file but too noisy for the live log.
 HIDDEN_LINES = re.compile(r"\[\d+\] skip: (?:already downloaded|no longer in playlist)|\[download\]\s+[\d.]+% of .* ETA ")
-JOB_LABELS = {"download": "Download", "match": "Find matches", "match_ai": "Find matches with AI"}
+JOB_LABELS = {
+    "download": "Download",
+    "retry_failed": "Retry failed songs",
+    "match": "Find matches",
+    "match_ai": "Find matches with AI",
+    "tags": "Refresh tags",
+}
+# Jobs that run the downloader, and so share its progress lines and exit codes.
+DOWNLOADS = {"download", "retry_failed"}
 RATE_LIMIT_NOTE = "Stopped early: YouTube is limiting requests or the network is down. Try again later."
 
 
@@ -91,7 +99,7 @@ class JobManager:
 
     @staticmethod
     def _kill(process: "subprocess.Popen[str]") -> None:
-        # main.py starts a child process, so end the whole tree.
+        # A download starts a child process, so end the whole tree.
         if os.name == "nt":
             subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, check=False)
         else:
@@ -112,9 +120,15 @@ class JobManager:
         return None if job is None else {k: v for k, v in job.items() if k != "limit"}
 
     def _command(self, job: Dict[str, Any]) -> List[str]:
-        script = "main.py" if job["kind"] == "download" else "tools/library/ai_track_resolver.py"
-        command = [sys.executable, "-u", script, "--config-path", str(self.config_path), "--playlist", f"id:{job['playlistId']}"]
-        if job["kind"] == "match":
+        kind, playlist = job["kind"], f"id:{job['playlistId']}"
+        config = ["--config-path", str(self.config_path)]
+        if kind == "tags":
+            return [sys.executable, "-u", "-m", "exportify_downloader.scripts.refresh_tags", playlist, *config]
+        module = "exportify_downloader.launcher.main" if kind in DOWNLOADS else "exportify_downloader.scripts.ai_track_resolver"
+        command = [sys.executable, "-u", "-m", module, *config, "--playlist", playlist]
+        if kind == "retry_failed":
+            command.append("--retry-errors")
+        if kind == "match":
             command.append("--no-ai")
         if job["limit"]:
             command += ["--limit", str(job["limit"])]
@@ -162,7 +176,10 @@ class JobManager:
             self._finish(job, code)
 
     def _finish(self, job: Dict[str, Any], code: int) -> None:
-        limited = code == (EXIT_STOPPED_EARLY if job["kind"] == "download" else RESOLVER_STOPPED)
+        if job["kind"] == "tags":
+            limited = False
+        else:
+            limited = code == (EXIT_STOPPED_EARLY if job["kind"] in DOWNLOADS else RESOLVER_STOPPED)
         with self._lock:
             if self._stopping:
                 result, note = "stopped", "Stopped by you."
@@ -186,7 +203,14 @@ class JobManager:
             return
         body = re.sub(r"^\[\d+\]\s*", "", line)
         with self._lock:
-            if job["kind"] == "download":
+            if job["kind"] == "tags":
+                tagged = re.match(r"tagged: (.+)$", body)
+                if tagged:
+                    job["current"] = tagged.group(1)
+                    job["done"] += 1
+                elif body.startswith("error: "):
+                    job["problems"] += 1
+            elif job["kind"] in DOWNLOADS:
                 current = re.match(
                     r"(?:checking|downloading|using saved resolution|retrying saved resolution): (.+?)(?: <- .*)?$",
                     body,

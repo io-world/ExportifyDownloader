@@ -5,8 +5,8 @@ music youtube cookies.txt
 __pycache__/
 *.py[cod]
 run_logs/*
-tools/url_downloads/*
-!tools/url_downloads/.gitkeep
+# MP3s from the old single-link tool, kept until they're moved
+tools/url_downloads/
 frontend/node_modules/
 frontend/dist/
 backups/

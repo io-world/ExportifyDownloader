@@ -57,7 +57,7 @@ MAX_CONSECUTIVE_TRANSIENT_ERRORS = 3
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Download one playlist from the library. Normally started by main.py."
+        description="Download one playlist from the library. Started by the app's download jobs."
     )
     parser.add_argument("playlist_id", type=int, help="Playlist number in the library.")
     parser.add_argument(

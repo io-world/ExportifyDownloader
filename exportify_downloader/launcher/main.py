@@ -22,10 +22,7 @@ from .config import (
 )
 from .runner import invoke_download
 
-RESTORE_HINT = (
-    "Open the app with start_app.bat to restore a backup. If you still have playlist CSV files from before the\n"
-    "library database, run: python -m exportify_downloader.scripts.migrate_to_db --dry-run"
-)
+RESTORE_HINT = "Open the app with start_app.bat to restore a backup."
 
 
 def choose_playlists(db: LibraryDB, names: List[str]) -> List[Any]:
