@@ -217,6 +217,12 @@ class LibraryDB:
         with self.read() as con:
             return con.execute("SELECT * FROM playlists ORDER BY lower(folder), lower(name)").fetchall()
 
+    def last_imported(self) -> Dict[int, str]:
+        """When each playlist was last added or updated from an Exportify file (ISO time, UTC)."""
+        with self.read() as con:
+            rows = con.execute("SELECT playlist_id, MAX(imported_at) AS at FROM imports GROUP BY playlist_id").fetchall()
+        return {row["playlist_id"]: row["at"] for row in rows}
+
     def playlist(self, playlist_id: int) -> Optional[Row]:
         with self.read() as con:
             return con.execute("SELECT * FROM playlists WHERE id = %s", (playlist_id,)).fetchone()

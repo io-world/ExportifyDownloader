@@ -110,7 +110,7 @@ class Library:
             raise LibraryError(404, "Playlist not found.")
         return playlist
 
-    def _summary(self, playlist: Any, tracks: List[Dict[str, Any]]) -> Dict[str, Any]:
+    def _summary(self, playlist: Any, tracks: List[Dict[str, Any]], updated_at: Optional[str] = None) -> Dict[str, Any]:
         removed = sum(track["removed"] for track in tracks)
         tracks = [track for track in tracks if not track["removed"]]
         counts: Dict[str, int] = {}
@@ -123,6 +123,7 @@ class Library:
             "folder": playlist["folder"],
             "total": len(tracks),
             "removed": removed,
+            "updatedAt": updated_at,
             "counts": counts,
             "attention": sum(counts.get(status, 0) for status in ATTENTION_STATUSES),
             "covers": list(dict.fromkeys(t["image"] for t in tracks if t["image"]))[:4],
@@ -130,9 +131,10 @@ class Library:
 
     def _load_all(self) -> List[Tuple[Dict[str, Any], List[Dict[str, Any]]]]:
         loaded = []
+        updated = self.db.last_imported()
         for playlist in self.db.playlists():
             tracks = [track_json(row) for row in self.db.load_rows(playlist["id"])]
-            loaded.append((self._summary(playlist, tracks), tracks))
+            loaded.append((self._summary(playlist, tracks, updated.get(playlist["id"])), tracks))
         return loaded
 
     def playlists(self) -> List[Dict[str, Any]]:
@@ -141,7 +143,8 @@ class Library:
     def playlist(self, playlist_id: str) -> Dict[str, Any]:
         playlist = self.find(playlist_id)
         tracks = [track_json(row) for row in self.db.load_rows(playlist["id"])]
-        return {**self._summary(playlist, tracks), "tracks": tracks}
+        updated = self.db.last_imported().get(playlist["id"])
+        return {**self._summary(playlist, tracks, updated), "tracks": tracks}
 
     def attention(self) -> List[Dict[str, Any]]:
         groups = []

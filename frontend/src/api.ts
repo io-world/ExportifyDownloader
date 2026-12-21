@@ -25,6 +25,8 @@ export interface Playlist {
   /** Songs in the playlist now; removed ones are counted separately. */
   total: number
   removed: number
+  /** When it was last added or updated from an Exportify file (ISO time), or null if never. */
+  updatedAt: string | null
   counts: Partial<Record<Status, number>>
   attention: number
   covers: string[]

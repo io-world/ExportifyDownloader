@@ -761,6 +761,10 @@ a.cell-title:hover strong {
   font-variant-numeric: tabular-nums;
 }
 
+.col-updated {
+  white-space: nowrap;
+}
+
 .col-progress {
   width: 35%;
 }
@@ -1267,7 +1271,8 @@ code {
   }
 
   .track-table .col-length,
-  .playlist-table .col-attention {
+  .playlist-table .col-attention,
+  .playlist-table .col-updated {
     display: none;
   }
 }
