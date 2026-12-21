@@ -66,7 +66,15 @@ export function PlaylistTable({ playlists }: { playlists: Playlist[] }) {
               <td className="col-progress">
                 <Progress playlist={playlist} />
               </td>
-              <td className="col-attention">{playlist.attention}</td>
+              <td className="col-attention">
+                {playlist.attention > 0 ? (
+                  <Link to={`/attention#playlist-${playlist.id}`} title="Show these songs on Needs attention">
+                    {playlist.attention}
+                  </Link>
+                ) : (
+                  0
+                )}
+              </td>
               <td className="col-updated">
                 {playlist.updatedAt ? (
                   <time

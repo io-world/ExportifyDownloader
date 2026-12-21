@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
-import { Link } from 'react-router'
+import { useEffect, useState } from 'react'
+import { Link, useLocation } from 'react-router'
 import { api, coverUrl, type PlaylistWithTracks, type Track } from '../api'
 import { FixTrackDialog, type FixTarget } from '../components/FixTrackDialog'
 import { CollapsibleSection } from '../components/CollapsibleSection'
@@ -27,6 +27,17 @@ export function AttentionPage() {
   const queryClient = useQueryClient()
   const [fixing, setFixing] = useState<FixTarget | null>(null)
   const pathOf = usePlaylistPath()
+  // A link such as #playlist-12 (from a playlist's "need attention") opens and scrolls to that playlist.
+  const { hash } = useLocation()
+  const target = /^#playlist-(.+)$/.exec(hash)?.[1]
+  const targetId = target ? decodeURIComponent(target) : null
+  useEffect(() => {
+    if (targetId === null || !data) return
+    const frame = requestAnimationFrame(() =>
+      document.getElementById(`playlist-${targetId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+    )
+    return () => cancelAnimationFrame(frame)
+  }, [targetId, data])
   const retry = useMutation({
     mutationFn: ({ playlistId, track }: FixTarget) => api.updateTrack(playlistId, track.key, { action: 'retry' }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['library'] }),
@@ -66,6 +77,7 @@ export function AttentionPage() {
           <CollapsibleSection
             key={folder}
             storageKey={`attention/${folder}`}
+            open={groups.some((group) => group.id === targetId)}
             title={folder || 'Other playlists'}
             summary={`${plural(songs, 'song')} in ${plural(groups.length, 'playlist')}`}
           >
@@ -74,6 +86,8 @@ export function AttentionPage() {
                 key={group.id}
                 level={3}
                 storageKey={`attention/playlist/${group.id}`}
+                id={`playlist-${group.id}`}
+                open={group.id === targetId}
                 title={group.name}
                 summary={plural(group.attention, 'song')}
                 action={

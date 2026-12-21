@@ -127,7 +127,7 @@ export function Progress({ playlist, onShowReady }: { playlist: Playlist; onShow
             <span className="progress-ready-text">{ready} ready to download</span>
           ))}
         {attention > 0 && (
-          <Link to="/attention" className="progress-attention-text">
+          <Link to={`/attention#playlist-${playlist.id}`} className="progress-attention-text">
             {attention} {attention === 1 ? 'needs' : 'need'} attention
           </Link>
         )}

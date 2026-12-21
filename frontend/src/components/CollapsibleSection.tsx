@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { Icon } from './Icon'
 
 interface Props {
@@ -10,14 +10,24 @@ interface Props {
   action?: ReactNode
   /** 3 for a section inside another one, such as a playlist inside a folder. */
   level?: 2 | 3
+  /** Lets a link jump to the section, as #id. */
+  id?: string
+  /** Opens the section even if it was collapsed, such as when a link points into it. */
+  open?: boolean
   children: ReactNode
 }
 
-export function CollapsibleSection({ storageKey, title, summary, action, level = 2, children }: Props) {
+export function CollapsibleSection({ storageKey, title, summary, action, level = 2, id, open = false, children }: Props) {
   const Heading = level === 3 ? 'h3' : 'h2'
   const key = `collapsed:${storageKey}`
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(key) === '1')
+  const [collapsed, setCollapsed] = useState(() => !open && localStorage.getItem(key) === '1')
   const contentId = useId()
+
+  useEffect(() => {
+    if (!open) return
+    localStorage.removeItem(key)
+    setCollapsed(false)
+  }, [open, key])
 
   function toggle() {
     if (collapsed) localStorage.removeItem(key)
@@ -26,7 +36,7 @@ export function CollapsibleSection({ storageKey, title, summary, action, level =
   }
 
   return (
-    <section className={level === 3 ? 'subsection' : undefined}>
+    <section id={id} className={level === 3 ? 'subsection' : undefined}>
       <div className="section-header">
         <Heading>
           <button

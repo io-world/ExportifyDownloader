@@ -347,6 +347,7 @@ select {
 /* A section inside another one, such as a playlist inside a folder on Needs attention */
 .subsection {
   margin: 0 0 16px 24px;
+  scroll-margin-top: 24px;
 }
 
 .subsection .section-header {
@@ -1307,6 +1308,7 @@ code {
 @media (max-width: 600px) {
   .subsection {
     margin-left: 0;
+    scroll-margin-top: 72px;
   }
 
   .table .cell-title img,
