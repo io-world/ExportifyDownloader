@@ -1,4 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from 'react'
+import { Link } from 'react-router'
 import { Icon } from './Icon'
 
 interface Props {
@@ -14,10 +15,22 @@ interface Props {
   id?: string
   /** Opens the section even if it was collapsed, such as when a link points into it. */
   open?: boolean
+  /** Makes the title a link to this address; then only the arrow collapses and expands. */
+  to?: string
   children: ReactNode
 }
 
-export function CollapsibleSection({ storageKey, title, summary, action, level = 2, id, open = false, children }: Props) {
+export function CollapsibleSection({
+  storageKey,
+  title,
+  summary,
+  action,
+  level = 2,
+  id,
+  open = false,
+  to,
+  children,
+}: Props) {
   const Heading = level === 3 ? 'h3' : 'h2'
   const key = `collapsed:${storageKey}`
   const [collapsed, setCollapsed] = useState(() => !open && localStorage.getItem(key) === '1')
@@ -38,19 +51,36 @@ export function CollapsibleSection({ storageKey, title, summary, action, level =
   return (
     <section id={id} className={level === 3 ? 'subsection' : undefined}>
       <div className="section-header">
-        <Heading>
-          <button
-            type="button"
-            className="section-toggle"
-            aria-expanded={!collapsed}
-            aria-controls={contentId}
-            onClick={toggle}
-          >
-            <Icon name="chevron" />
-            {title}
+        {to ? (
+          <Heading className="section-linked">
+            <button
+              type="button"
+              className="section-chevron"
+              aria-expanded={!collapsed}
+              aria-controls={contentId}
+              aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${title}`}
+              onClick={toggle}
+            >
+              <Icon name="chevron" />
+            </button>
+            <Link to={to}>{title}</Link>
             <span className="section-summary">{summary}</span>
-          </button>
-        </Heading>
+          </Heading>
+        ) : (
+          <Heading>
+            <button
+              type="button"
+              className="section-toggle"
+              aria-expanded={!collapsed}
+              aria-controls={contentId}
+              onClick={toggle}
+            >
+              <Icon name="chevron" />
+              {title}
+              <span className="section-summary">{summary}</span>
+            </button>
+          </Heading>
+        )}
         {action}
       </div>
       <div id={contentId} hidden={collapsed}>

@@ -348,6 +348,38 @@ select {
   min-width: 0;
 }
 
+/* A section whose title is a link: only the arrow collapses it */
+.section-linked {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding-right: 8px;
+}
+
+.section-linked a {
+  color: var(--text);
+}
+
+.section-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+}
+
+.section-chevron:hover {
+  background: var(--surface);
+}
+
+.section-chevron[aria-expanded='false'] .icon {
+  transform: rotate(-90deg);
+}
+
 /* A section inside another one, such as a playlist inside a folder on Needs attention */
 .subsection {
   margin: 0 0 16px 24px;

@@ -87,6 +87,7 @@ export function AttentionPage() {
                 level={3}
                 storageKey={`attention/playlist/${group.id}`}
                 id={`playlist-${group.id}`}
+                to={pathOf(group.id)}
                 open={group.id === targetId}
                 title={group.name}
                 summary={plural(group.attention, 'song')}
