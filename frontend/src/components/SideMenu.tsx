@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Link, NavLink } from 'react-router'
 import { api } from '../api'
 import { useJobs } from '../jobs'
+import { useOutdatedCount } from '../pages/VersionsPage'
 import { Icon, type IconName } from './Icon'
 
 const LINKS: { to: string; label: string; icon: IconName }[] = [
@@ -20,6 +21,7 @@ export function SideMenu() {
   const { active, queue, connected } = useJobs()
   const playlists = useQuery({ queryKey: ['library', 'playlists'], queryFn: api.playlists })
   const attention = playlists.data?.reduce((sum, playlist) => sum + playlist.attention, 0) ?? 0
+  const outdated = useOutdatedCount()
 
   return (
     <>
@@ -65,6 +67,17 @@ export function SideMenu() {
             {queue.length > 0 && <span>{queue.length} more in the queue</span>}
           </Link>
         )}
+        <nav className="menu-bottom" aria-label="About the app">
+          <NavLink to="/versions" onClick={() => setOpen(false)}>
+            <Icon name="package" />
+            <span>Versions</span>
+            {outdated > 0 && (
+              <span className="menu-count" title={`${outdated} out of date`}>
+                {outdated}
+              </span>
+            )}
+          </NavLink>
+        </nav>
       </aside>
     </>
   )

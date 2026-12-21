@@ -170,6 +170,39 @@ function errorMessage(detail: unknown): string {
   return 'Something went wrong. Please try again.'
 }
 
+export interface VersionItem {
+  name: string
+  about: string
+  installed: string
+  /** The newest version online; null when there's nothing to compare or it couldn't be checked. */
+  latest: string | null
+  outdated?: boolean
+  /** Missing or not found. */
+  problem?: boolean
+  /** The Versions page can update it (yt-dlp). */
+  update?: boolean
+}
+
+export interface VersionSection {
+  title: string
+  note?: string
+  items: VersionItem[]
+}
+
+export interface Versions {
+  sections: VersionSection[]
+  /** False when no latest version could be looked up, such as when offline. */
+  checked: boolean
+  updating: boolean
+}
+
+export interface UpdateResult {
+  ok: boolean
+  before: string | null
+  after: string | null
+  output: string
+}
+
 async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const isFile = body instanceof File
   let response: Response
@@ -234,6 +267,8 @@ export const api = {
   openExportifyFolder: (playlistId?: string) => request('/exportify/open', 'POST', { playlistId: playlistId ?? null }),
   startJobs: (kind: JobKind, playlistIds: string[]) => request('/jobs', 'POST', { kind, playlistIds }),
   schedules: () => request<Schedule[]>('/schedules'),
+  versions: (refresh = false) => request<Versions>(`/versions${refresh ? '?refresh=true' : ''}`),
+  updateYtDlp: () => request<UpdateResult>('/versions/yt-dlp', 'POST'),
   saveSchedule: (fields: ScheduleFields, id?: string) =>
     id ? request<Schedule>(`/schedules/${id}`, 'PUT', fields) : request<Schedule>('/schedules', 'POST', fields),
   deleteSchedule: (id: string) => request(`/schedules/${id}`, 'DELETE'),

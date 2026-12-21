@@ -49,6 +49,7 @@ from .library import Library, LibraryError, display_name
 from .paths import BrowseBusy, browse, describe_cookies, describe_ffmpeg, start_folder
 from .schedules import ScheduleStore, Scheduler
 from .search import search_tracks
+from .versions import UpdateBusy, Versions
 
 ROOT = Path(__file__).resolve().parents[2]
 DIST = ROOT / "frontend" / "dist"
@@ -283,6 +284,25 @@ def create_app(config_path: Path, port: int, dev: bool = False) -> FastAPI:
     @app.post("/api/housekeeping/clean")
     def clean_now() -> Dict[str, int]:
         return clean_up()
+
+    def ffmpeg_folder() -> str:
+        try:
+            return describe_ffmpeg(ROOT, str(current_settings().get("FfmpegPath") or ""))["path"]
+        except HTTPException:
+            return ""
+
+    versions = Versions(ROOT, ffmpeg_folder, jobs)
+
+    @app.get("/api/versions")
+    def list_versions(refresh: bool = False) -> Dict[str, Any]:
+        return versions.describe(refresh)
+
+    @app.post("/api/versions/yt-dlp")
+    def update_yt_dlp() -> Dict[str, Any]:
+        try:
+            return versions.update_yt_dlp()
+        except UpdateBusy as exc:
+            raise HTTPException(409, "yt-dlp is already updating.") from exc
 
     @app.get("/api/schedules")
     def list_schedules() -> List[Dict[str, Any]]:

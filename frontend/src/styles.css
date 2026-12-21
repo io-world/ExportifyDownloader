@@ -122,6 +122,8 @@ button:disabled {
 }
 
 .side-menu {
+  display: flex;
+  flex-direction: column;
   position: sticky;
   top: 0;
   height: calc(100vh - var(--player-height));
@@ -208,6 +210,22 @@ button:disabled {
     outline: 2px solid transparent;
     outline-offset: 2px;
   }
+}
+
+/* Versions, pinned to the bottom of the side menu */
+.side-menu .menu-bottom {
+  margin-top: auto;
+  padding-top: 16px;
+}
+
+/* Versions page */
+.versions-table td {
+  vertical-align: top;
+}
+
+.versions-table td p {
+  margin: 2px 0 0;
+  font-size: 0.875rem;
 }
 
 a.menu-status {
@@ -1316,7 +1334,7 @@ code {
   }
 
   .side-menu.open {
-    display: block;
+    display: flex;
   }
 
   .playlist-grid,

@@ -50,6 +50,7 @@ class JobManager:
         self._lines: Deque[Dict[str, Any]] = deque(maxlen=2000)
         self._line_number = 0
         self._next_id = 1
+        self._held = False
         self.version = 0
 
     @property
@@ -63,6 +64,22 @@ class JobManager:
             if self.busy:
                 raise JobsBusy()
             yield
+
+    @contextmanager
+    def hold(self) -> Iterator[None]:
+        """Keep jobs from starting, such as while yt-dlp updates. New ones wait in the queue and start
+        afterwards. Unlike idle(), the rest of the app keeps working. Raises JobsBusy if one is running."""
+        with self._lock:
+            if self.busy:
+                raise JobsBusy()
+            self._held = True
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._held = False
+                if self._active is None and self._queue:
+                    self._start_next()
 
     def add(self, kind: str, playlist_id: str, name: str, limit: int = 0, scheduled: bool = False) -> None:
         """Queue a job, unless the same job for the same playlist is already waiting or running."""
@@ -85,7 +102,7 @@ class JobManager:
             )
             self._next_id += 1
             self.version += 1
-            if self._active is None:
+            if self._active is None and not self._held:
                 self._start_next()
 
     def stop(self) -> None:

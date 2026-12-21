@@ -205,9 +205,17 @@ Below the settings:
 
 Finding moved files and restoring aren't possible while a download runs.
 
+## Versions
+
+**Versions**, at the bottom of the menu, lists what each part of the app is on: yt-dlp and the other downloading tools, FFmpeg, Python, the database and the app's own packages. Next to each is the newest version online, marked **Up to date** or **Out of date**. The number next to **Versions** in the menu says how many are out of date. The newest versions are looked up a few times a day; press **Check again** to look now.
+
+- **Update** (next to yt-dlp) installs the newest yt-dlp from GitHub. Do this when downloads suddenly start failing: YouTube changes often, and yt-dlp fixes it quickly. It takes about a minute, and is off while something downloads; downloads you start meanwhile wait until it's done. When yt-dlp is up to date, the button says **Reinstall newest**, which still gets fixes made since the last release.
+- Other packages show when they're out of date but aren't updated from here, because a new version could break the app.
+
 ## If something goes wrong
 
 - **"Your library wasn't found" or "Your library is damaged"** when the app opens: your MP3s are fine. Press **Restore** on the newest backup.
 - **Many songs say Will retry**: YouTube is limiting you. Wait a while, then download again. If it keeps happening, raise **Pause between requests** and the pauses before a download, or add cookies.
+- **Downloads suddenly fail for every song**: open **Versions** and press **Update** next to yt-dlp, then **Retry failed songs**.
 - **Many songs say No match found**: raise **Allowed length difference** a little, or try **Search again** on **Needs attention**.
 - **A move or rename was refused**: close any program using the MP3s, or wait for OneDrive to finish syncing, and try again.

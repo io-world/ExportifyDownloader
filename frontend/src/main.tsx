@@ -11,6 +11,7 @@ import { DownloadsPage } from './pages/DownloadsPage'
 import { ExportifyFilesPage } from './pages/ExportifyFilesPage'
 import { GuidePage } from './pages/GuidePage'
 import { PlaylistRoute } from './pages/PlaylistPage'
+import { VersionsPage } from './pages/VersionsPage'
 import { PlaylistsPage } from './pages/PlaylistsPage'
 import { SchedulesPage } from './pages/SchedulesPage'
 import { SettingsPage } from './pages/SettingsPage'
@@ -37,6 +38,7 @@ createRoot(document.getElementById('root')!).render(
                     <Route path="/exportify" element={<ExportifyFilesPage />} />
                     <Route path="/settings" element={<SettingsPage />} />
                     <Route path="/guide" element={<GuidePage />} />
+                    <Route path="/versions" element={<VersionsPage />} />
                     <Route path="/:folder/:name" element={<PlaylistRoute />} />
                     <Route
                       path="*"
