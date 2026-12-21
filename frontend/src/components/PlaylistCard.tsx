@@ -93,14 +93,47 @@ export function RetryFailedButton({ playlist }: { playlist: Playlist }) {
   )
 }
 
-export function Progress({ playlist }: { playlist: Playlist }) {
+/**
+ * How far a playlist is: downloaded (green), ready to download (blue), needs attention (amber),
+ * and not tried yet (grey). Pass onShowReady to make "ready to download" filter the song list.
+ */
+export function Progress({ playlist, onShowReady }: { playlist: Playlist; onShowReady?: () => void }) {
   const done = playlist.counts.downloaded ?? 0
+  const ready = playlist.counts.resolved ?? 0
+  const attention = playlist.attention
+  const total = playlist.total || 1
+  const width = (count: number) => `${(count / total) * 100}%`
+  const parts = [
+    `${done} of ${playlist.total} downloaded`,
+    ready ? `${ready} ready to download` : '',
+    attention ? `${attention} ${attention === 1 ? 'needs' : 'need'} attention` : '',
+  ].filter(Boolean)
+
   return (
     <div className="progress">
-      <progress max={playlist.total || 1} value={done} aria-label={`${playlist.name} progress`} />
-      <span>
-        {done} of {playlist.total} downloaded
-      </span>
+      <div className="progress-bar" role="img" aria-label={`${playlist.name}: ${parts.join(', ')}`}>
+        <span className="progress-done" style={{ width: width(done) }} />
+        <span className="progress-ready" style={{ width: width(ready) }} />
+        <span className="progress-attention" style={{ width: width(attention) }} />
+      </div>
+      <span>{parts[0]}</span>
+      {(ready > 0 || attention > 0) && (
+        <span className="progress-details">
+          {ready > 0 &&
+            (onShowReady ? (
+              <button type="button" className="link-button progress-ready-text" onClick={onShowReady}>
+                {ready} ready to download
+              </button>
+            ) : (
+              <span className="progress-ready-text">{ready} ready to download</span>
+            ))}
+          {attention > 0 && (
+            <Link to="/attention" className="progress-attention-text">
+              {attention} {attention === 1 ? 'needs' : 'need'} attention
+            </Link>
+          )}
+        </span>
+      )}
     </div>
   )
 }

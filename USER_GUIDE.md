@@ -37,6 +37,8 @@ Files from an **Export All** zip start unticked when they're new, so you only ad
 
 **Playlists** shows everything in your library, grouped by folder, with how many songs each has downloaded. Press a folder's name to fold it away.
 
+Each playlist's bar shows where its songs are: **green** downloaded, **blue** ready to download (matched, waiting for **Download**), **amber** needs attention, and grey not tried yet. Under it, "N ready to download" and "N need attention" say how many. On a playlist's page, click "ready to download" to list those songs, or "need attention" to open **Needs attention**.
+
 - **Albums / Table** switches between cover pictures and a list. The app remembers your choice on every page.
 - **Download** on a playlist downloads its remaining songs. When there's nothing left to download it says **Up to date**.
 - **Download all** queues every playlist that has songs left. This can take hours.

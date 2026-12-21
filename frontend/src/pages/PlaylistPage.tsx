@@ -83,7 +83,13 @@ export function PlaylistPage({ id }: { id: string }) {
       <header className="page-header">
         <div>
           <h1>{data.name}</h1>
-          <Progress playlist={data} />
+          <Progress
+            playlist={data}
+            onShowReady={() => {
+              setStatus('resolved')
+              setSearch('')
+            }}
+          />
         </div>
         <div className="button-row">
           <ViewToggle view={view} onChange={setView} />
