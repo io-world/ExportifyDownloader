@@ -116,24 +116,22 @@ export function Progress({ playlist, onShowReady }: { playlist: Playlist; onShow
         <span className="progress-ready" style={{ width: width(ready) }} />
         <span className="progress-attention" style={{ width: width(attention) }} />
       </div>
-      <span>{parts[0]}</span>
-      {(ready > 0 || attention > 0) && (
-        <span className="progress-details">
-          {ready > 0 &&
-            (onShowReady ? (
-              <button type="button" className="link-button progress-ready-text" onClick={onShowReady}>
-                {ready} ready to download
-              </button>
-            ) : (
-              <span className="progress-ready-text">{ready} ready to download</span>
-            ))}
-          {attention > 0 && (
-            <Link to="/attention" className="progress-attention-text">
-              {attention} {attention === 1 ? 'needs' : 'need'} attention
-            </Link>
-          )}
-        </span>
-      )}
+      <span className="progress-text">
+        <span>{parts[0]}</span>
+        {ready > 0 &&
+          (onShowReady ? (
+            <button type="button" className="link-button progress-ready-text" onClick={onShowReady}>
+              {ready} ready to download
+            </button>
+          ) : (
+            <span className="progress-ready-text">{ready} ready to download</span>
+          ))}
+        {attention > 0 && (
+          <Link to="/attention" className="progress-attention-text">
+            {attention} {attention === 1 ? 'needs' : 'need'} attention
+          </Link>
+        )}
+      </span>
     </div>
   )
 }

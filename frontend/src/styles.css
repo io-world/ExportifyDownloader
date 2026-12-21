@@ -1571,10 +1571,19 @@ code {
   background: var(--amber);
 }
 
-.progress-details {
+/* "178 of 209 downloaded · 21 ready to download · 9 need attention" on one line, wrapping only when narrow */
+.progress-text {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: 2px 0;
+}
+
+.progress-text > * + *::before {
+  content: '·';
+  display: inline-block;
+  padding: 0 8px;
+  color: var(--muted);
+  text-decoration: none;
 }
 
 .progress-ready-text,
