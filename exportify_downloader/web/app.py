@@ -63,7 +63,7 @@ class TrackUpdate(BaseModel):
 
 
 class JobRequest(BaseModel):
-    kind: Literal["download", "retry_failed", "match", "match_ai", "tags"]
+    kind: Literal["download", "find", "retry_failed", "match", "match_ai", "tags"]
     playlistIds: List[str] = Field(min_length=1)
     limit: int = Field(default=0, ge=0)
 
@@ -122,7 +122,6 @@ class Settings(BaseModel):
     # No Playlist setting: every job names its playlist itself.
     DurationTolerance: int = Field(ge=0, le=120)
     SearchResults: int = Field(ge=1, le=50)
-    DownloadEnabled: bool
     ForceRedownload: bool
     Limit: int = Field(ge=0)
     SleepRequests: float = Field(ge=0, le=600)
@@ -481,7 +480,8 @@ def create_app(config_path: Path, port: int, dev: bool = False) -> FastAPI:
 
     def settings_response(settings: Dict[str, Any]) -> Dict[str, Any]:
         key_set = bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
-        shown = {k: v for k, v in settings.items() if k != "Playlist"}
+        # Not settings any more: jobs name their playlist, and Find matches replaced "Download the audio".
+        shown = {k: v for k, v in settings.items() if k not in {"Playlist", "DownloadEnabled"}}
         return {"settings": shown, "aiKeySet": key_set}
 
     @app.post("/api/settings/browse")
@@ -519,7 +519,7 @@ def create_app(config_path: Path, port: int, dev: bool = False) -> FastAPI:
             merged = {**load_config(config_path), **settings}
         except RuntimeError as exc:
             raise HTTPException(500, str(exc)) from exc
-        save_config(config_path, {k: v for k, v in merged.items() if k not in {"CsvPath", "CsvFolder", "Playlist"}})
+        save_config(config_path, {k: v for k, v in merged.items() if k not in {"CsvPath", "CsvFolder", "Playlist", "DownloadEnabled"}})
         return settings_response(settings)
 
     @app.get("/{path:path}")

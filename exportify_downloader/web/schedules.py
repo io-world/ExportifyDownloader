@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-KINDS = ("download", "retry_failed", "match", "match_ai", "tags")
+KINDS = ("download", "find", "retry_failed", "match", "match_ai", "tags")
 # How late the app may notice a run and still start it. Later than this, the run counts as missed.
 GRACE = dt.timedelta(minutes=2)
 TICK_SECONDS = 30

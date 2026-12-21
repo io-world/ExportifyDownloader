@@ -65,6 +65,8 @@ export function PlaylistPage({ id }: { id: string }) {
   const { compare } = SORTS[sort]
   if (compare) visible.sort((a, b) => (reversed ? compare(b, a) : compare(a, b)))
   const playable = visible.filter((track) => track.status === 'downloaded')
+  // Songs Find matches would search for: never tried, no match found, or waiting for a retry.
+  const unmatched = (data.counts.new ?? 0) + (data.counts.unresolved ?? 0) + (data.counts.retry ?? 0)
   const currentKey = player.playlistId === data.id ? (player.track?.key ?? null) : null
   const play = (track: Track) => player.play(data.id, playable, track.key)
 
@@ -85,6 +87,14 @@ export function PlaylistPage({ id }: { id: string }) {
         </div>
         <div className="button-row">
           <ViewToggle view={view} onChange={setView} />
+          <JobButton
+            playlist={data}
+            kind="find"
+            label={`Find matches (${unmatched})`}
+            runningLabel="Finding matches..."
+            title="Search YouTube Music for these songs and save the matches, without downloading. Check them, then press Download."
+            disabled={unmatched === 0}
+          />
           <JobButton
             playlist={data}
             kind="tags"

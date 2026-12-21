@@ -31,7 +31,7 @@ export function AttentionPage() {
 
   function matchWithAi(group: PlaylistWithTracks) {
     const count = group.counts.unresolved ?? 0
-    const message = `Use AI on ${count} unmatched tracks in "${group.name}"? Tracks that can't be matched for free are sent to Claude, which spends your Anthropic API credit.`
+    const message = `Search again with AI for ${count} unmatched songs in "${group.name}"? Songs that can't be matched for free are sent to Claude, which spends your Anthropic API credit.`
     if (window.confirm(message)) start.mutate({ kind: 'match_ai', ids: [group.id] })
   }
 
@@ -65,9 +65,10 @@ export function AttentionPage() {
                   type="button"
                   className="button"
                   disabled={start.isPending}
+                  title="Search YouTube and YouTube Music more widely for the songs with no match, without downloading"
                   onClick={() => start.mutate({ kind: 'match', ids: [group.id] })}
                 >
-                  Find matches automatically
+                  Search again
                 </button>
                 <button
                   type="button"
@@ -76,7 +77,7 @@ export function AttentionPage() {
                   title={settings.data && !settings.data.aiKeySet ? 'Add ANTHROPIC_API_KEY to the .env file first' : undefined}
                   onClick={() => matchWithAi(group)}
                 >
-                  Use AI
+                  Search again with AI
                 </button>
                 </>
               )}

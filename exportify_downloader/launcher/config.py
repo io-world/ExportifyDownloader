@@ -108,11 +108,15 @@ def save_config(config_path: Path, config: Dict[str, Any]) -> None:
 
 
 def settings_from_config(config: Dict[str, Any]) -> Dict[str, Any]:
-    """DEFAULTS overlaid with any known keys from the config file."""
+    """DEFAULTS overlaid with any known keys from the config file.
+
+    DownloadEnabled isn't read from the file: downloading is always on unless a job asks for
+    --resolve-only (the app's Find matches), so an old config can't quietly stop downloads.
+    """
     config = carry_over_playlist(config)
     settings: Dict[str, Any] = dict(DEFAULTS)
     for key in settings:
-        if key in config:
+        if key in config and key != "DownloadEnabled":
             settings[key] = config[key]
     return settings
 

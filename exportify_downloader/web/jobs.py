@@ -17,16 +17,18 @@ from ..core.downloader import EXIT_STOPPED_EARLY
 
 RESOLVER_STOPPED = 2
 # Kept in the log file but too noisy for the live log.
-HIDDEN_LINES = re.compile(r"\[\d+\] skip: (?:already downloaded|no longer in playlist)|\[download\]\s+[\d.]+% of .* ETA ")
+HIDDEN_LINES = re.compile(r"\[\d+\] skip: (?:already downloaded|already has a match|no longer in playlist)|\[download\]\s+[\d.]+% of .* ETA ")
 JOB_LABELS = {
     "download": "Download",
+    "find": "Find matches",
     "retry_failed": "Retry failed songs",
-    "match": "Find matches",
-    "match_ai": "Find matches with AI",
+    "match": "Search again",
+    "match_ai": "Search again with AI",
     "tags": "Refresh tags",
 }
 # Jobs that run the downloader, and so share its progress lines and exit codes.
-DOWNLOADS = {"download", "retry_failed"}
+# "find" runs it in match-only mode: it saves matches and downloads nothing.
+DOWNLOADS = {"download", "find", "retry_failed"}
 RATE_LIMIT_NOTE = "Stopped early: YouTube is limiting requests or the network is down. Try again later."
 
 
@@ -127,6 +129,8 @@ class JobManager:
             return [sys.executable, "-u", "-m", "exportify_downloader.scripts.refresh_tags", playlist, *config]
         module = "exportify_downloader.launcher.main" if kind in DOWNLOADS else "exportify_downloader.scripts.ai_track_resolver"
         command = [sys.executable, "-u", "-m", module, *config, "--playlist", playlist]
+        if kind == "find":
+            command.append("--resolve-only")
         if kind == "retry_failed":
             command.append("--retry-errors")
         if kind == "match":

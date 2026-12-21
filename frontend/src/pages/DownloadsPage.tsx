@@ -13,7 +13,7 @@ const RESULTS: Record<FinishedJob['result'], string> = {
 
 /** What a job's count means: songs downloaded, matched or tagged. */
 const doneWord = (kind: JobKind) =>
-  kind === 'tags' ? 'tagged' : kind === 'match' || kind === 'match_ai' ? 'matched' : 'done'
+  kind === 'tags' ? 'tagged' : kind === 'find' || kind === 'match' || kind === 'match_ai' ? 'matched' : 'done'
 
 export function DownloadsPage() {
   const { active, queue, finished, lines, stopping } = useJobs()

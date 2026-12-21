@@ -25,7 +25,7 @@ Playlists come from Spotify through [exportify.app](https://exportify.app/), a f
 
    The app guesses which of your playlists a file belongs to. If it's wrong, pick the right one under **Playlist**, or choose **Add as a new playlist**.
 4. Tick the files you want and press **Save**. The library is backed up first.
-5. Press **Download new songs** to start downloading straight away, or **Done** to do it later.
+5. Press **Download new songs** to start downloading straight away, **Find matches first** to look up the new songs on YouTube Music without downloading so you can check them (see [Checking matches before downloading](#checking-matches-before-downloading)), or **Done** to do it later.
 
 **Updating a playlist** works the same way: export it again from exportify.app and add the new file. New songs are added. Songs you removed in Spotify are labelled **No longer in playlist**; they keep their MP3 and history but aren't downloaded again.
 
@@ -48,8 +48,17 @@ Open a playlist to see its songs. Its address is its folder and name in lowercas
 - **Sort by** changes the order. In the table view you can also press a column heading; press it again to reverse the order.
 - **Play** (on downloaded songs) plays the MP3 in the player at the bottom of the page. It has previous, next, a position bar and volume, and plays through the songs you can currently see.
 - **Search icon** (on songs that aren't downloaded) opens **Choose match**, see [Fixing a song](#fixing-a-song).
+- **Find matches (N)** searches YouTube Music for the playlist's songs that have no match yet and saves the matches, without downloading. They become **Ready to download**. See below.
 - **Refresh tags** rewrites the title, artist, album and cover art in the playlist's MP3s from the library, without downloading anything. Use it if tags look wrong or blank, or covers are missing. It runs on the Downloads page like a download.
 - **Retry failed songs (N)** appears when the playlist has failed songs, see [Fixing a song](#fixing-a-song).
+
+### Checking matches before downloading
+
+For a big new playlist, you may want to see what will be downloaded before spending hours on it:
+
+1. Press **Find matches** on the playlist. It runs on the Downloads page and downloads nothing.
+2. Set **Status** to **Ready to download**. Click a song's search icon: **Choose match** shows its current match with a YouTube link to listen to, and you can pick a different result or paste a link.
+3. Press **Download**. It uses the saved matches without searching again.
 
 ### What the statuses mean
 
@@ -97,7 +106,7 @@ Each download is also saved as a text file in `run_logs\app_*.txt`.
 
 Press **New schedule** and choose:
 
-- **Job**: Download, Retry failed songs, Find matches, Find matches with AI, or Refresh tags. Find matches with AI spends your Anthropic API credit on every run, and needs `ANTHROPIC_API_KEY` in the `.env` file.
+- **Job**: Download, Find matches, Retry failed songs, Search again, Search again with AI, or Refresh tags. Search again with AI spends your Anthropic API credit on every run, and needs `ANTHROPIC_API_KEY` in the `.env` file. A **Find matches** schedule paired with a later **Download** schedule searches at one time and downloads at another.
 - **Playlists**: **All playlists**, which includes playlists you add later, or tick the ones you want.
 - **When**:
   - **every few hours** (1 to 168)
@@ -116,8 +125,8 @@ A scheduled job joins the queue on the Downloads page like any other, labelled "
 
 **Needs attention** lists every song that couldn't be matched or downloaded, grouped by playlist.
 
-- **Find matches automatically** searches YouTube Music again for every unmatched song in that playlist, without downloading.
-- **Use AI** does the same, and sends the songs it still can't match to Claude. This uses your Anthropic API credit, and only works once `ANTHROPIC_API_KEY` is in the project's `.env` file.
+- **Search again** searches YouTube and YouTube Music more widely for every song in that playlist that came back **No match found**, without downloading.
+- **Search again with AI** does the same, and sends the songs it still can't match to Claude. This uses your Anthropic API credit, and only works once `ANTHROPIC_API_KEY` is in the project's `.env` file.
 - **Choose match** opens a window for one song:
   - **Search YouTube** shows results with their length and how far it is from the Spotify length. Press **Use this** on the right one. Searching is off while a download runs.
   - **Or paste a YouTube link** if you've found the song yourself.
@@ -154,7 +163,6 @@ The settings are stored in `downloader.config.json` in the project folder.
 
 | Setting | Default | What it does |
 |---|---|---|
-| **Download the audio** | On | When off, a download only finds YouTube Music matches and marks songs **Ready to download**, without downloading MP3s. Turn it back on to download them. |
 | **Tracks per run** | 0 | Stops each playlist's download after this many songs. Useful for trying out a new playlist. 0 means no limit. |
 | **Allowed length difference (seconds)** | 10 | How far a YouTube result's length can be from the Spotify song's length. Lower avoids wrong versions such as extended mixes, but finds fewer matches. Raise it if many songs say **No match found**. Up to 120. |
 | **Download order** | New tracks first, retries last | Which songs a download works on first: **New tracks first, retries last**; **First to last** or **Last to first** in the playlist; or **As listed in the file**. |
@@ -195,5 +203,5 @@ Finding moved files and restoring aren't possible while a download runs.
 
 - **"Your library wasn't found" or "Your library is damaged"** when the app opens: your MP3s are fine. Press **Restore** on the newest backup.
 - **Many songs say Will retry**: YouTube is limiting you. Wait a while, then download again. If it keeps happening, raise **Pause between requests** and the pauses before a download, or add cookies.
-- **Many songs say No match found**: raise **Allowed length difference** a little, or try **Find matches automatically** on **Needs attention**.
+- **Many songs say No match found**: raise **Allowed length difference** a little, or try **Search again** on **Needs attention**.
 - **A move or rename was refused**: close any program using the MP3s, or wait for OneDrive to finish syncing, and try again.

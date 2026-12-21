@@ -18,12 +18,6 @@ interface FieldInfo {
 
 const MAIN: FieldInfo[] = [
   {
-    key: 'DownloadEnabled',
-    label: 'Download the audio',
-    hint: 'Turn off to only look up matches without downloading.',
-    type: 'checkbox',
-  },
-  {
     key: 'Limit',
     label: 'Tracks per run',
     hint: 'Stop after this many tracks in each playlist. 0 means no limit.',
@@ -131,8 +125,6 @@ const FIELDS = [...MAIN, ...ADVANCED]
 
 /** The longer explanation behind each setting's "?" button. Matches the Settings section of USER_GUIDE.md. */
 const TIPS: Record<string, string> = {
-  DownloadEnabled:
-    'When off, a download only finds YouTube Music matches and marks songs "Ready to download", without downloading MP3s. Turn it back on to download them. Default: on.',
   Limit:
     'Stops each playlist\'s download after this many songs. Useful for trying out a new playlist. 0 means no limit. Default: 0.',
   DurationTolerance:
@@ -230,7 +222,6 @@ function Tip({ id, label, text }: { id: string; label: string; text: string }) {
 
 /** The values this project ships with. Folder and cookie settings are personal, so they're left out. */
 const DEFAULTS: SettingsValues = {
-  DownloadEnabled: true,
   Limit: 0,
   DurationTolerance: 10,
   IdOrder: 'priority',

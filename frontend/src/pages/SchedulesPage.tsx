@@ -5,9 +5,10 @@ import { Icon } from '../components/Icon'
 
 const JOBS: Record<JobKind, string> = {
   download: 'Download',
+  find: 'Find matches',
   retry_failed: 'Retry failed songs',
-  match: 'Find matches',
-  match_ai: 'Find matches with AI',
+  match: 'Search again',
+  match_ai: 'Search again with AI',
   tags: 'Refresh tags',
 }
 
@@ -249,6 +250,10 @@ function ScheduleDialog({
             ))}
           </select>
         </label>
+        {fields.kind === 'find' && (
+          <p className="muted">Saves YouTube Music matches without downloading. Pair it with a Download schedule later.</p>
+        )}
+        {fields.kind === 'match' && <p className="muted">A wider search for songs that came back No match found.</p>}
         {fields.kind === 'match_ai' && (
           <p className="warning-text">Each run sends songs that can't be matched for free to Claude, which spends your Anthropic API credit.</p>
         )}

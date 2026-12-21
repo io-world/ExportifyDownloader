@@ -227,6 +227,17 @@ export function ImportDialog({ playlists, dropped, onClose }: Props) {
             {toDownload.length > 0 && (
               <button
                 type="button"
+                className="button"
+                disabled={start.isPending}
+                title="Save YouTube Music matches for the new songs without downloading, so you can check them first"
+                onClick={() => start.mutate({ kind: 'find', ids: toDownload }, { onSuccess: onClose })}
+              >
+                Find matches first
+              </button>
+            )}
+            {toDownload.length > 0 && (
+              <button
+                type="button"
                 className="button primary"
                 disabled={start.isPending}
                 onClick={() => start.mutate({ kind: 'download', ids: toDownload }, { onSuccess: onClose })}

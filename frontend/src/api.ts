@@ -41,7 +41,7 @@ export interface SearchResult {
   url: string
 }
 
-export type JobKind = 'download' | 'retry_failed' | 'match' | 'match_ai' | 'tags'
+export type JobKind = 'download' | 'find' | 'retry_failed' | 'match' | 'match_ai' | 'tags'
 
 export interface Job {
   id: number

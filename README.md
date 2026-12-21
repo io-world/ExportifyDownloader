@@ -13,14 +13,14 @@ Download Spotify playlists as MP3s from YouTube Music, all from a web app on you
    ```
 2. Install [FFmpeg](https://www.gyan.dev/ffmpeg/builds/) and add its `bin` folder to PATH, or choose the folder later in Settings.
 3. Install Node.js 22.22 or newer. It's needed once, to build the app.
-4. Optional: copy `.env.example` to `.env` and add `ANTHROPIC_API_KEY` to use the **Use AI** button.
+4. Optional: copy `.env.example` to `.env` and add `ANTHROPIC_API_KEY` to use the **Search again with AI** button.
 5. Double-click `start_app.bat`. The first start downloads the library's database server and builds the app, then opens http://127.0.0.1:8765. Close the window to stop the app, along with any download it started.
 
 ## Features
 
 - Keeps playlists, song history and MP3 locations in a PostgreSQL database on this PC, so updating a playlist never loses song history.
 - Searches **YouTube Music only**, with SpotDL-style weighted matching (length closeness plus title and artist overlap, not hard rejects).
-- Downloads MP3s at 320 kbps, or only finds matches when downloading is turned off.
+- Downloads MP3s at 320 kbps. **Find matches** saves matches without downloading, so you can check them first.
 - Copies a song already downloaded for one playlist into the next instead of downloading it again. An MP3 already in a folder is never overwritten, except by a forced redownload of that song.
 - Writes tags from the Exportify file (title, artist, album, date, ISRC), plus the song's IDs and YouTube link, and embeds cover art.
 - Organises playlists in folders that match the folders on disk, and keeps a copy of every Exportify file.
@@ -32,7 +32,7 @@ Download Spotify playlists as MP3s from YouTube Music, all from a web app on you
 - **Playlists**: everything in the library, grouped by folder. Add or update playlists by dropping Exportify CSVs or its Export All zip. You see what changed before anything is saved, and the library is backed up first. Open a playlist to search, filter and play its songs, move it to another folder, download it, retry its failed songs or refresh its tags. Each playlist has its own address, such as `/dj_set/2_house_bass`.
 - **Needs attention**: unmatched and failed songs. Choose a match, paste a link, retry, or search again with or without AI. **Files to review** lists MP3s on disk that look like a song without one.
 - **Downloads**: the running job, the queue, the live log and Stop. Logs are saved in `run_logs/app_*.txt`, and deleted after **Keep logs for (days)** (30 by default) by a daily cleanup, which also clears empty folders left in `playlists/_downloading`.
-- **Schedules**: run a job (Download, Retry failed songs, Find matches, Refresh tags) for chosen playlists or all of them, every few hours, daily or weekly. Schedules run while the app is open; missed runs are skipped. They're saved in `schedules.json` (not in Git).
+- **Schedules**: run a job (Download, Find matches, Retry failed songs, Search again, Refresh tags) for chosen playlists or all of them, every few hours, daily or weekly. Schedules run while the app is open; missed runs are skipped. They're saved in `schedules.json` (not in Git).
 - **Exportify files**: a copy of every file you add, saved in `playlists/_exportify` in the same folders as your music.
 - **Settings**: edits `downloader.config.json`, backs up and restores the library, finds moved files and exports every playlist to CSV.
 - **Guide**: the user guide.
@@ -76,7 +76,7 @@ python -m exportify_downloader.core.postgres stop   # stop the server; it starts
 
 ## Settings File
 
-`downloader.config.json` holds the settings the Settings page edits. The values in Git are the defaults: `Limit 0`, `DownloadEnabled true`, `DurationTolerance 10`, `SearchResults 6`, `SleepRequests 1.1`, `LimitRate 4M`, `ThrottledRate 50K`, `SleepInterval 10`, `MaxSleepInterval 35`, `IdOrder priority`, `KeepLogsDays 30` (used when missing from the file). The user guide explains each one.
+`downloader.config.json` holds the settings the Settings page edits. The values in Git are the defaults: `Limit 0`, `DurationTolerance 10`, `SearchResults 6`, `SleepRequests 1.1`, `LimitRate 4M`, `ThrottledRate 50K`, `SleepInterval 10`, `MaxSleepInterval 35`, `IdOrder priority`, `KeepLogsDays 30` (used when missing from the file). The user guide explains each one.
 
 `music youtube cookies.txt` in the project folder is used automatically when no other cookie source is set.
 
