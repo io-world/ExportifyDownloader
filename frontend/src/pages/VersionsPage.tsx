@@ -87,19 +87,19 @@ export function VersionsPage() {
                     <td>
                       <div className="button-row">
                         <State item={item} />
-                        {item.update && (
+                        {item.update && item.outdated && (
                           <button
                             type="button"
-                            className={item.outdated ? 'button primary' : 'button'}
+                            className="button primary"
                             disabled={updating || busy}
                             title={
                               busy
                                 ? 'Wait for the current job to finish first'
-                                : 'Installs the newest yt-dlp from GitHub, which often has YouTube fixes before a release'
+                                : 'Installs the newest yt-dlp from GitHub'
                             }
                             onClick={() => update.mutate()}
                           >
-                            {updating ? 'Updating...' : item.outdated ? 'Update' : 'Reinstall newest'}
+                            {updating ? 'Updating...' : `Update to ${item.latest}`}
                           </button>
                         )}
                       </div>
@@ -118,9 +118,7 @@ export function VersionsPage() {
               {result &&
                 (result.ok ? (
                   <p className="notice">
-                    {result.before === result.after
-                      ? `yt-dlp ${result.after} reinstalled with the newest code from GitHub.`
-                      : `yt-dlp updated from ${result.before} to ${result.after}.`}
+                    yt-dlp updated from {result.before} to {result.after}.
                   </p>
                 ) : (
                   <div className="notice">
