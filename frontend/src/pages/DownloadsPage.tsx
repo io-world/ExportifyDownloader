@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { api, type FinishedJob, type JobKind } from '../api'
 import { useJobs } from '../jobs'
 
@@ -20,6 +20,16 @@ export function DownloadsPage() {
   const stop = useMutation({ mutationFn: api.stopJobs })
   const log = useRef<HTMLPreElement>(null)
   const follow = useRef(true)
+  const location = useLocation()
+
+  // The running job in the side menu links to #log: scroll to the log and show its newest lines.
+  // location.key changes on every click, so this runs again when already on this page.
+  useEffect(() => {
+    if (location.hash !== '#log') return
+    follow.current = true
+    if (log.current) log.current.scrollTop = log.current.scrollHeight
+    document.getElementById('log')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [location.hash, location.key])
 
   useEffect(() => {
     if (log.current && follow.current) log.current.scrollTop = log.current.scrollHeight
@@ -88,7 +98,7 @@ export function DownloadsPage() {
         </section>
       )}
 
-      <section>
+      <section id="log" className="log-section">
         <h2>Log</h2>
         <pre
           ref={log}

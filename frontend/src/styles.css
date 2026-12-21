@@ -184,6 +184,10 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
+.log-section {
+  scroll-margin-top: 24px;
+}
+
 a.menu-status {
   color: var(--text);
   text-decoration: none;

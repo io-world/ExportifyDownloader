@@ -55,9 +55,9 @@ export function SideMenu() {
         )}
         {connected && active && (
           <Link
-            to="/downloads"
+            to="/downloads#log"
             className="menu-status"
-            title="Show this job on the Downloads page"
+            title="Show this job's log on the Downloads page"
             onClick={() => setOpen(false)}
           >
             <strong>{active.name}</strong>
