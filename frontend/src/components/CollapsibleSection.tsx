@@ -8,10 +8,13 @@ interface Props {
   summary: string
   /** Shown next to the title, outside the toggle button. */
   action?: ReactNode
+  /** 3 for a section inside another one, such as a playlist inside a folder. */
+  level?: 2 | 3
   children: ReactNode
 }
 
-export function CollapsibleSection({ storageKey, title, summary, action, children }: Props) {
+export function CollapsibleSection({ storageKey, title, summary, action, level = 2, children }: Props) {
+  const Heading = level === 3 ? 'h3' : 'h2'
   const key = `collapsed:${storageKey}`
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(key) === '1')
   const contentId = useId()
@@ -23,9 +26,9 @@ export function CollapsibleSection({ storageKey, title, summary, action, childre
   }
 
   return (
-    <section>
+    <section className={level === 3 ? 'subsection' : undefined}>
       <div className="section-header">
-        <h2>
+        <Heading>
           <button
             type="button"
             className="section-toggle"
@@ -37,7 +40,7 @@ export function CollapsibleSection({ storageKey, title, summary, action, childre
             {title}
             <span className="section-summary">{summary}</span>
           </button>
-        </h2>
+        </Heading>
         {action}
       </div>
       <div id={contentId} hidden={collapsed}>

@@ -329,9 +329,27 @@ select {
   gap: 8px;
 }
 
-.section-header h2 {
+.section-header h2,
+.section-header h3 {
   flex: 1;
   min-width: 0;
+}
+
+/* A section inside another one, such as a playlist inside a folder on Needs attention */
+.subsection {
+  margin: 0 0 16px 24px;
+}
+
+.subsection .section-header {
+  margin-bottom: 8px;
+}
+
+.subsection .section-header h3 {
+  font-size: 1.0625rem;
+}
+
+.subsection .section-toggle {
+  min-height: 40px;
 }
 
 /* Playlist page: which folder it's in, and moving it */
@@ -1278,6 +1296,10 @@ code {
 }
 
 @media (max-width: 600px) {
+  .subsection {
+    margin-left: 0;
+  }
+
   .table .cell-title img,
   .table .button .icon {
     display: none;

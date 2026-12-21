@@ -3,11 +3,14 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { api, coverUrl, type PlaylistWithTracks, type Track } from '../api'
 import { FixTrackDialog, type FixTarget } from '../components/FixTrackDialog'
+import { CollapsibleSection } from '../components/CollapsibleSection'
 import { ReviewList } from '../components/ReviewList'
 import { RetryFailedButton } from '../components/PlaylistCard'
 import { StatusBadge } from '../components/StatusBadge'
 import { useStartJobs } from '../jobs'
 import { usePlaylistPath } from '../urls'
+
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
 
 const REASONS: Partial<Record<Track['status'], string>> = {
   missing: 'Marked as downloaded, but the file is gone. The next download gets it again.',
@@ -15,7 +18,10 @@ const REASONS: Partial<Record<Track['status'], string>> = {
 }
 
 export function AttentionPage() {
-  const { data, error, isPending } = useQuery({ queryKey: ['library', 'attention'], queryFn: api.attention })
+  const { data, error, isPending } = useQuery({
+    queryKey: ['library', 'attention'],
+    queryFn: api.attention,
+  })
   const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings })
   const start = useStartJobs()
   const queryClient = useQueryClient()
@@ -36,6 +42,9 @@ export function AttentionPage() {
   }
 
   const problem = start.error ?? retry.error
+  // Grouped by folder, like the Playlists page.
+  const folders = new Map<string, PlaylistWithTracks[]>()
+  for (const group of data) folders.set(group.folder, [...(folders.get(group.folder) ?? []), group])
   return (
     <>
       <header className="page-header">
@@ -51,77 +60,99 @@ export function AttentionPage() {
         </p>
       )}
       <ReviewList />
-      {data.map((group) => (
-        <section key={group.id}>
-          <div className="section-header">
-            <h2>
-              <Link to={pathOf(group.id)}>{group.name}</Link> <span className="muted">({group.attention})</span>
-            </h2>
-            <div className="button-row">
-              <RetryFailedButton playlist={group} />
-              {(group.counts.unresolved ?? 0) > 0 && (
-                <>
-                <button
-                  type="button"
-                  className="button"
-                  disabled={start.isPending}
-                  title="Search YouTube and YouTube Music more widely for the songs with no match, without downloading"
-                  onClick={() => start.mutate({ kind: 'match', ids: [group.id] })}
-                >
-                  Search again
-                </button>
-                <button
-                  type="button"
-                  className="button"
-                  disabled={start.isPending || !settings.data?.aiKeySet}
-                  title={settings.data && !settings.data.aiKeySet ? 'Add ANTHROPIC_API_KEY to the .env file first' : undefined}
-                  onClick={() => matchWithAi(group)}
-                >
-                  Search again with AI
-                </button>
-                </>
-              )}
-            </div>
-          </div>
-          <div className="attention-grid">
-            {group.tracks.map((track) => (
-              <article key={track.key} className="attention-card">
-                {track.image ? <img src={coverUrl(track.image)} alt="" loading="lazy" /> : <span />}
-                <div>
-                  <h3>{track.title}</h3>
-                  <p className="artist">{track.artist}</p>
-                  <StatusBadge status={track.status} />
-                  <p className="reason" title={track.error}>
-                    {REASONS[track.status] ?? track.error}
-                  </p>
+      {[...folders].map(([folder, groups]) => {
+        const songs = groups.reduce((sum, group) => sum + group.attention, 0)
+        return (
+          <CollapsibleSection
+            key={folder}
+            storageKey={`attention/${folder}`}
+            title={folder || 'Other playlists'}
+            summary={`${plural(songs, 'song')} in ${plural(groups.length, 'playlist')}`}
+          >
+            {groups.map((group) => (
+              <CollapsibleSection
+                key={group.id}
+                level={3}
+                storageKey={`attention/playlist/${group.id}`}
+                title={group.name}
+                summary={plural(group.attention, 'song')}
+                action={
                   <div className="button-row">
-                    <button
-                      type="button"
-                      className="button"
-                      aria-label={`Choose a match for ${track.title}`}
-                      onClick={() => setFixing({ playlistId: group.id, track })}
-                    >
-                      Choose match
-                    </button>
-                    {(track.status === 'error' || track.status === 'unresolved') && (
-                      <button
-                        type="button"
-                        className="button quiet"
-                        aria-label={`Try ${track.title} again`}
-                        title="Clears the problem so the next download searches for it again"
-                        disabled={retry.isPending}
-                        onClick={() => retry.mutate({ playlistId: group.id, track })}
-                      >
-                        Try again
-                      </button>
+                    <Link to={pathOf(group.id)} className="button quiet">
+                      Open playlist
+                    </Link>
+                    <RetryFailedButton playlist={group} />
+                    {(group.counts.unresolved ?? 0) > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          className="button"
+                          disabled={start.isPending}
+                          title="Search YouTube and YouTube Music more widely for the songs with no match, without downloading"
+                          onClick={() => start.mutate({ kind: 'match', ids: [group.id] })}
+                        >
+                          Search again
+                        </button>
+                        <button
+                          type="button"
+                          className="button"
+                          disabled={start.isPending || !settings.data?.aiKeySet}
+                          title={
+                            settings.data && !settings.data.aiKeySet
+                              ? 'Add ANTHROPIC_API_KEY to the .env file first'
+                              : undefined
+                          }
+                          onClick={() => matchWithAi(group)}
+                        >
+                          Search again with AI
+                        </button>
+                      </>
                     )}
                   </div>
+                }
+              >
+                <div className="attention-grid">
+                  {group.tracks.map((track) => (
+                    <article key={track.key} className="attention-card">
+                      {track.image ? <img src={coverUrl(track.image)} alt="" loading="lazy" /> : <span />}
+                      <div>
+                        <h3>{track.title}</h3>
+                        <p className="artist">{track.artist}</p>
+                        <StatusBadge status={track.status} />
+                        <p className="reason" title={track.error}>
+                          {REASONS[track.status] ?? track.error}
+                        </p>
+                        <div className="button-row">
+                          <button
+                            type="button"
+                            className="button"
+                            aria-label={`Choose a match for ${track.title}`}
+                            onClick={() => setFixing({ playlistId: group.id, track })}
+                          >
+                            Choose match
+                          </button>
+                          {(track.status === 'error' || track.status === 'unresolved') && (
+                            <button
+                              type="button"
+                              className="button quiet"
+                              aria-label={`Try ${track.title} again`}
+                              title="Clears the problem so the next download searches for it again"
+                              disabled={retry.isPending}
+                              onClick={() => retry.mutate({ playlistId: group.id, track })}
+                            >
+                              Try again
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  ))}
                 </div>
-              </article>
+              </CollapsibleSection>
             ))}
-          </div>
-        </section>
-      ))}
+          </CollapsibleSection>
+        )
+      })}
       {fixing && <FixTrackDialog target={fixing} onClose={() => setFixing(null)} />}
     </>
   )

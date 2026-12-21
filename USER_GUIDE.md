@@ -125,7 +125,7 @@ A scheduled job joins the queue on the Downloads page like any other, labelled "
 
 ## Fixing a song
 
-**Needs attention** lists every song that couldn't be matched or downloaded, grouped by playlist.
+**Needs attention** lists every song that couldn't be matched or downloaded, grouped by folder and then by playlist, like the Playlists page. Click a folder's or playlist's name to collapse or expand it; the app remembers which ones you collapsed. **Open playlist** goes to that playlist's page.
 
 - **Search again** searches YouTube and YouTube Music more widely for every song in that playlist that came back **No match found**, without downloading.
 - **Search again with AI** does the same, and sends the songs it still can't match to Claude. This uses your Anthropic API credit, and only works once `ANTHROPIC_API_KEY` is in the project's `.env` file.
