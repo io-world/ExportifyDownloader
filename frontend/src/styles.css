@@ -188,6 +188,28 @@ button:disabled {
   scroll-margin-top: 24px;
 }
 
+/* The playlist a link pointed to, such as the playlist page's back link */
+.playlist-card,
+.playlist-table tr {
+  scroll-margin-top: 24px;
+}
+
+.flash {
+  animation: flash 2s ease-out;
+}
+
+@keyframes flash {
+  0%,
+  40% {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  100% {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+  }
+}
+
 a.menu-status {
   color: var(--text);
   text-decoration: none;

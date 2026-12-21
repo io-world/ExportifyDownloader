@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
-import { Link, useLocation } from 'react-router'
+import { useState } from 'react'
+import { Link } from 'react-router'
 import { api, coverUrl, type PlaylistWithTracks, type Track } from '../api'
 import { FixTrackDialog, type FixTarget } from '../components/FixTrackDialog'
 import { CollapsibleSection } from '../components/CollapsibleSection'
@@ -8,7 +8,8 @@ import { ReviewList } from '../components/ReviewList'
 import { RetryFailedButton } from '../components/PlaylistCard'
 import { StatusBadge } from '../components/StatusBadge'
 import { useStartJobs } from '../jobs'
-import { usePlaylistPath } from '../urls'
+import { usePageTitle } from '../title'
+import { usePlaylistPath, useScrollToHash } from '../urls'
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
 
@@ -27,17 +28,11 @@ export function AttentionPage() {
   const queryClient = useQueryClient()
   const [fixing, setFixing] = useState<FixTarget | null>(null)
   const pathOf = usePlaylistPath()
+  usePageTitle('Needs attention')
   // A link such as #playlist-12 (from a playlist's "need attention") opens and scrolls to that playlist.
-  const { hash } = useLocation()
-  const target = /^#playlist-(.+)$/.exec(hash)?.[1]
-  const targetId = target ? decodeURIComponent(target) : null
-  useEffect(() => {
-    if (targetId === null || !data) return
-    const frame = requestAnimationFrame(() =>
-      document.getElementById(`playlist-${targetId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
-    )
-    return () => cancelAnimationFrame(frame)
-  }, [targetId, data])
+  const targetId = useScrollToHash('playlist', !!data)
+  // Opening a playlist from here makes its back link return to the same spot.
+  const backFrom = (id: string) => ({ back: { label: 'Needs attention', to: `/attention#playlist-${id}` } })
   const retry = useMutation({
     mutationFn: ({ playlistId, track }: FixTarget) => api.updateTrack(playlistId, track.key, { action: 'retry' }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['library'] }),
@@ -88,12 +83,13 @@ export function AttentionPage() {
                 storageKey={`attention/playlist/${group.id}`}
                 id={`playlist-${group.id}`}
                 to={pathOf(group.id)}
+                linkState={backFrom(group.id)}
                 open={group.id === targetId}
                 title={group.name}
                 summary={plural(group.attention, 'song')}
                 action={
                   <div className="button-row">
-                    <Link to={pathOf(group.id)} className="button quiet">
+                    <Link to={pathOf(group.id)} state={backFrom(group.id)} className="button quiet">
                       Open playlist
                     </Link>
                     <RetryFailedButton playlist={group} />

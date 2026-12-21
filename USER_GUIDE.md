@@ -37,7 +37,9 @@ Files from an **Export All** zip start unticked when they're new, so you only ad
 
 **Playlists** shows everything in your library, grouped by folder, with how many songs each has downloaded. Press a folder's name to fold it away.
 
-Each playlist's bar shows where its songs are: **green** downloaded, **blue** ready to download (matched, waiting for **Download**), **amber** needs attention, and grey not tried yet. Under it, "N ready to download" and "N need attention" say how many. On a playlist's page, click "ready to download" to list those songs, or "need attention" to open **Needs attention**.
+Each playlist's bar shows where its songs are: **green** downloaded, **blue** ready to download (matched, waiting for **Download**), **amber** needs attention, and grey not tried yet. Under it, "N ready to download" and "N need attention" say how many. On a playlist's page, click "ready to download" to list those songs, or "need attention" to open **Needs attention** at that playlist.
+
+The link at the top of a playlist's page takes you back to where you opened it from, such as **Back to Needs attention** or **Back to Downloads**. Opened from the Playlists page, it says **All playlists** and returns you to that playlist in the list.
 
 - **Albums / Table** switches between cover pictures and a list. The app remembers your choice on every page. The table also shows when each playlist was **Last updated** from an Exportify file; press a column heading to sort by it, and again to reverse.
 - **Download** on a playlist downloads its remaining songs. When there's nothing left to download it says **Up to date**.
@@ -95,6 +97,8 @@ Press **Download** on a playlist, or **Download all**. The **Downloads** page sh
 - **Up next**: other playlists waiting their turn. One playlist downloads at a time.
 - **Finished since the app started**, with how many songs were done and how many had problems
 - the **Log**, line by line.
+
+Click a playlist's name on this page to open it, or "N with problems" on a finished one to see those songs on **Needs attention**. While something downloads, clicking it at the bottom of the menu on the left opens this page at the **Log**.
 
 Pauses between songs are normal. They keep YouTube from limiting you (see [Settings](#settings)).
 

@@ -1,4 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
+import { useEffect } from 'react'
+import { useLocation } from 'react-router'
 import { api, type Playlist } from './api'
 
 /** The first part of the address for a playlist that isn't in a folder. Folder names can't start with "_". */
@@ -53,4 +55,34 @@ export function usePlaylistPaths(): Map<string, string> | undefined {
 export function usePlaylistPath(): (id: string) => string {
   const paths = usePlaylistPaths()
   return (id) => paths?.get(id) ?? `/playlist/${id}`
+}
+
+/** Where a playlist page's back link goes: the page the playlist was opened from. */
+export interface BackTo {
+  label: string
+  to: string
+}
+
+/** Link state that makes the playlist page's back link say "Back to <label>". `to` defaults to this page. */
+export function useBackState(label: string, to?: string): { back: BackTo } {
+  const { pathname, hash } = useLocation()
+  return { back: { label, to: to ?? pathname + hash } }
+}
+
+/**
+ * For an address ending in #<prefix>-<id>: returns the id and, once `ready`, scrolls to the element
+ * with that id. Runs again on every click of such a link, even when already on the page.
+ */
+export function useScrollToHash(prefix: string, ready: boolean): string | null {
+  const { hash, key } = useLocation()
+  const match = new RegExp(`^#${prefix}-(.+)$`).exec(hash)
+  const id = match ? decodeURIComponent(match[1]) : null
+  useEffect(() => {
+    if (id === null || !ready) return
+    const frame = requestAnimationFrame(() =>
+      document.getElementById(`${prefix}-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+    )
+    return () => cancelAnimationFrame(frame)
+  }, [prefix, id, ready, key])
+  return id
 }

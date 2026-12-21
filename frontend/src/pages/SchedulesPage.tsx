@@ -1,7 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link } from 'react-router'
 import { api, type JobKind, type Playlist, type Schedule, type ScheduleFields, type Timing } from '../api'
 import { Icon } from '../components/Icon'
+import { usePageTitle } from '../title'
+import { useBackState, usePlaylistPaths } from '../urls'
 
 const JOBS: Record<JobKind, string> = {
   download: 'Download',
@@ -25,10 +28,32 @@ export function describeTiming(timing: Timing): string {
   return `${days} at ${timing.time}`
 }
 
-function playlistNames(schedule: Schedule, playlists: Playlist[]): string {
-  if (schedule.all) return 'All playlists'
+/** The schedule's playlists, each a link to its page. A playlist that was removed shows as plain text. */
+function PlaylistNames({ schedule, playlists }: { schedule: Schedule; playlists: Playlist[] }) {
+  const paths = usePlaylistPaths()
+  const back = useBackState('Schedules')
+  if (schedule.all) return <>All playlists</>
   const byId = new Map(playlists.map((playlist) => [playlist.id, playlist.name.replaceAll('_', ' ')]))
-  return schedule.playlistIds.map((id) => byId.get(id) ?? 'a removed playlist').join(', ')
+  return (
+    <>
+      {schedule.playlistIds.map((id, index) => {
+        const name = byId.get(id)
+        const path = paths?.get(id)
+        return (
+          <Fragment key={id}>
+            {index > 0 && ', '}
+            {name && path ? (
+              <Link to={path} state={back}>
+                {name}
+              </Link>
+            ) : (
+              'a removed playlist'
+            )}
+          </Fragment>
+        )
+      })}
+    </>
+  )
 }
 
 const BLANK: ScheduleFields = {
@@ -45,6 +70,7 @@ export function SchedulesPage() {
   const playlists = useQuery({ queryKey: ['library', 'playlists'], queryFn: api.playlists })
   const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings })
   const [editing, setEditing] = useState<Schedule | 'new' | null>(null)
+  usePageTitle('Schedules')
 
   if (schedules.isPending || playlists.isPending) return <p className="notice">Loading schedules...</p>
   if (schedules.error) return <p className="notice error-text">{schedules.error.message}</p>
@@ -115,7 +141,7 @@ function ScheduleCard({ schedule, playlists, onEdit }: { schedule: Schedule; pla
           {schedule.name} {schedule.paused && <span className="badge">Paused</span>}
         </h2>
         <p>
-          <strong>{JOBS[schedule.kind]}</strong> · {playlistNames(schedule, playlists)}
+          <strong>{JOBS[schedule.kind]}</strong> · <PlaylistNames schedule={schedule} playlists={playlists} />
         </p>
         <p className="muted">
           {describeTiming(schedule.timing)}

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { api, type PathInfo, type PathSetting, type SettingsValues } from '../api'
 import { LibrarySection } from '../components/LibrarySection'
+import { usePageTitle } from '../title'
 
 interface FieldInfo {
   key: string
@@ -237,6 +238,7 @@ const DEFAULTS: SettingsValues = {
 
 export function SettingsPage() {
   const { data, error, isPending } = useQuery({ queryKey: ['settings'], queryFn: api.settings })
+  usePageTitle('Settings')
   if (isPending) return <p className="notice">Loading settings...</p>
   if (error) return <p className="notice error-text">{error.message}</p>
   return (

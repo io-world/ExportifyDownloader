@@ -136,11 +136,12 @@ export function Progress({ playlist, onShowReady }: { playlist: Playlist; onShow
   )
 }
 
-export function PlaylistCard({ playlist }: { playlist: Playlist }) {
+/** `highlight` marks the playlist that a link pointed to, such as the playlist page's back link. */
+export function PlaylistCard({ playlist, highlight = false }: { playlist: Playlist; highlight?: boolean }) {
   const pathOf = usePlaylistPath()
   const covers = playlist.covers.length >= 4 ? playlist.covers : playlist.covers.slice(0, 1)
   return (
-    <article className="playlist-card">
+    <article id={`playlist-${playlist.id}`} className={highlight ? 'playlist-card flash' : 'playlist-card'}>
       <Link to={pathOf(playlist.id)}>
         <div className={covers.length === 4 ? 'mosaic' : 'mosaic single'}>
           {covers.map((url) => (

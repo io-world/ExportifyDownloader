@@ -17,6 +17,8 @@ interface Props {
   open?: boolean
   /** Makes the title a link to this address; then only the arrow collapses and expands. */
   to?: string
+  /** Link state for `to`, such as where the playlist page's back link should go. */
+  linkState?: unknown
   children: ReactNode
 }
 
@@ -29,6 +31,7 @@ export function CollapsibleSection({
   id,
   open = false,
   to,
+  linkState,
   children,
 }: Props) {
   const Heading = level === 3 ? 'h3' : 'h2'
@@ -63,7 +66,9 @@ export function CollapsibleSection({
             >
               <Icon name="chevron" />
             </button>
-            <Link to={to}>{title}</Link>
+            <Link to={to} state={linkState}>
+              {title}
+            </Link>
             <span className="section-summary">{summary}</span>
           </Heading>
         ) : (

@@ -4,6 +4,7 @@ import { Link, useLocation } from 'react-router'
 import { api, exportifyFileUrl, type ExportifyPlaylist } from '../api'
 import { CollapsibleSection } from '../components/CollapsibleSection'
 import { Icon } from '../components/Icon'
+import { usePageTitle } from '../title'
 import { usePlaylistPath } from '../urls'
 
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -31,7 +32,12 @@ function PlaylistFiles({ playlist }: { playlist: ExportifyPlaylist }) {
     <div id={`playlist-${playlist.playlistId}`} className="exportify-playlist">
       <div className="exportify-heading">
         <h3>
-          <Link to={pathOf(playlist.playlistId)}>{playlist.name}</Link>
+          <Link
+            to={pathOf(playlist.playlistId)}
+            state={{ back: { label: 'Exportify files', to: `/exportify#playlist-${playlist.playlistId}` } }}
+          >
+            {playlist.name}
+          </Link>
         </h3>
         <ShowInFolder playlistId={playlist.playlistId} label="Show in folder" />
       </div>
@@ -77,6 +83,7 @@ function PlaylistFiles({ playlist }: { playlist: ExportifyPlaylist }) {
 export function ExportifyFilesPage() {
   const { data, error, isPending } = useQuery({ queryKey: ['library', 'exportify'], queryFn: api.exportifyFiles })
   const { hash } = useLocation()
+  usePageTitle('Exportify files')
 
   useEffect(() => {
     // Coming from a playlist page: scroll to that playlist.

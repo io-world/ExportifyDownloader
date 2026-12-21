@@ -7,6 +7,8 @@ import { downloadable, PlaylistCard } from '../components/PlaylistCard'
 import { Icon } from '../components/Icon'
 import { PlaylistTable } from '../components/PlaylistTable'
 import { useJobs, useStartJobs } from '../jobs'
+import { usePageTitle } from '../title'
+import { useScrollToHash } from '../urls'
 import { useView, ViewToggle } from '../view'
 
 /** Renames a folder in the app and on disk, along with the MP3 folders of the playlists in it. */
@@ -44,6 +46,9 @@ export function PlaylistsPage() {
   const [importing, setImporting] = useState(false)
   const [dropped, setDropped] = useState<File[]>([])
   const [dragging, setDragging] = useState(false)
+  usePageTitle('Playlists')
+  // The playlist page's "All playlists" link comes back as #playlist-<id>: open its folder and scroll to it.
+  const targetId = useScrollToHash('playlist', !isPending)
 
   useEffect(() => {
     const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') ?? false
@@ -134,13 +139,14 @@ export function PlaylistsPage() {
           title={folder || 'Other playlists'}
           summary={playlists.length === 1 ? '1 playlist' : `${playlists.length} playlists`}
           action={folder ? <RenameFolderButton folder={folder} /> : undefined}
+          open={playlists.some((playlist) => playlist.id === targetId)}
         >
           {view === 'table' ? (
-            <PlaylistTable playlists={playlists} />
+            <PlaylistTable playlists={playlists} highlight={targetId} />
           ) : (
             <div className="playlist-grid">
               {playlists.map((playlist) => (
-                <PlaylistCard key={playlist.id} playlist={playlist} />
+                <PlaylistCard key={playlist.id} playlist={playlist} highlight={playlist.id === targetId} />
               ))}
             </div>
           )}

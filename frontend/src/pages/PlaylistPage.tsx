@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link, Navigate, useParams } from 'react-router'
+import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { api, type Status, type Track } from '../api'
 import { FixTrackDialog } from '../components/FixTrackDialog'
 import { Icon } from '../components/Icon'
@@ -10,7 +10,8 @@ import { STATUS_LABELS } from '../components/StatusBadge'
 import { TrackCard } from '../components/TrackCard'
 import { TrackTable, type SortKey } from '../components/TrackTable'
 import { usePlayer } from '../player'
-import { findPlaylistId, usePlaylistPaths } from '../urls'
+import { usePageTitle } from '../title'
+import { findPlaylistId, usePlaylistPaths, type BackTo } from '../urls'
 import { useView, ViewToggle } from '../view'
 
 const SORTS: Record<SortKey, { label: string; compare?: (a: Track, b: Track) => number }> = {
@@ -27,12 +28,13 @@ const SORTS: Record<SortKey, { label: string; compare?: (a: Track, b: Track) => 
 export function PlaylistRoute() {
   const { folder = '', name = '' } = useParams()
   const paths = usePlaylistPaths()
+  const { state } = useLocation()
   if (!paths) return <p className="notice">Loading tracks...</p>
   const id = findPlaylistId(paths, folder, name)
   if (id) return <PlaylistPage key={id} id={id} />
   // Addresses from before playlists had readable ones, such as /playlist/8.
   const oldAddress = folder.toLowerCase() === 'playlist' ? paths.get(name) : undefined
-  if (oldAddress) return <Navigate to={oldAddress} replace />
+  if (oldAddress) return <Navigate to={oldAddress} replace state={state} />
   return (
     <p className="notice">
       This playlist wasn't found. It may have been moved or renamed. <Link to="/">Go to your playlists</Link>
@@ -52,6 +54,9 @@ export function PlaylistPage({ id }: { id: string }) {
   const [reversed, setReversed] = useState(false)
   const [view, setView] = useView()
   const [fixing, setFixing] = useState<Track | null>(null)
+  // Set by the link that opened this page, such as one on Needs attention or Downloads.
+  const back = (useLocation().state as { back?: BackTo } | null)?.back
+  usePageTitle(data?.name.replaceAll('_', ' '))
 
   if (isPending) return <p className="notice">Loading tracks...</p>
   if (error) return <p className="notice error-text">{error.message}</p>
@@ -77,8 +82,8 @@ export function PlaylistPage({ id }: { id: string }) {
 
   return (
     <>
-      <Link to="/" className="back-link">
-        <Icon name="back" /> All playlists
+      <Link to={back?.to ?? `/#playlist-${data.id}`} className="back-link">
+        <Icon name="back" /> {back ? `Back to ${back.label}` : 'All playlists'}
       </Link>
       <header className="page-header">
         <div>

@@ -20,7 +20,8 @@ const SORTS: Record<SortKey, { label: string; compare: (a: Playlist, b: Playlist
 const dateOnly = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 const dateAndTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'short' })
 
-export function PlaylistTable({ playlists }: { playlists: Playlist[] }) {
+/** `highlight` is the id of the playlist a link pointed to, such as the playlist page's back link. */
+export function PlaylistTable({ playlists, highlight }: { playlists: Playlist[]; highlight?: string | null }) {
   const pathOf = usePlaylistPath()
   const [sort, setSort] = useState<SortKey>('name')
   const [reversed, setReversed] = useState(false)
@@ -56,7 +57,11 @@ export function PlaylistTable({ playlists }: { playlists: Playlist[] }) {
         </thead>
         <tbody>
           {sorted.map((playlist) => (
-            <tr key={playlist.id}>
+            <tr
+              key={playlist.id}
+              id={`playlist-${playlist.id}`}
+              className={playlist.id === highlight ? 'flash' : undefined}
+            >
               <td>
                 <Link to={pathOf(playlist.id)} className="cell-title">
                   {playlist.covers[0] && <img src={coverUrl(playlist.covers[0])} alt="" loading="lazy" />}

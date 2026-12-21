@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { api, type Playlist } from '../api'
 import { useJobs } from '../jobs'
 import { playlistPaths } from '../urls'
@@ -10,6 +10,7 @@ import { FolderPicker, folderNames, type FolderChoice } from './FolderPicker'
 export function MoveToFolder({ playlist }: { playlist: Playlist }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const location = useLocation()
   const { busy } = useJobs()
   const { data: playlists = [] } = useQuery({ queryKey: ['library', 'playlists'], queryFn: api.playlists })
   const [choice, setChoice] = useState<FolderChoice>({ folder: playlist.folder, newFolder: false })
@@ -21,7 +22,8 @@ export function MoveToFolder({ playlist }: { playlist: Playlist }) {
       // The address names the folder, so follow the playlist to its new one.
       const fresh = queryClient.getQueryData<Playlist[]>(['library', 'playlists'])
       const path = fresh && playlistPaths(fresh).get(playlist.id)
-      if (path) navigate(path, { replace: true })
+      // Keep the link state, so the back link still goes where it did.
+      if (path) navigate(path, { replace: true, state: location.state })
     },
   })
 

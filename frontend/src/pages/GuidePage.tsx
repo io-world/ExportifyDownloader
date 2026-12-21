@@ -2,6 +2,7 @@ import { Marked } from 'marked'
 import { useEffect } from 'react'
 import { useLocation } from 'react-router'
 // The guide in the project folder, built into the app, so the two always match.
+import { usePageTitle } from '../title'
 import guide from '../../../USER_GUIDE.md?raw'
 
 /** The id GitHub gives a heading, so links such as #fixing-a-song work in the app too. */
@@ -33,6 +34,7 @@ const html = markdown.parse(guide, { async: false })
 
 export function GuidePage() {
   const { hash } = useLocation()
+  usePageTitle('Guide')
 
   // Opening /guide#settings jumps to that section.
   useEffect(() => {
