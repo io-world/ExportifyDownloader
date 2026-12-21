@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 import { coverUrl, type Playlist } from '../api'
 import { useJobs, useStartJobs } from '../jobs'
+import { usePlaylistPath } from '../urls'
 import { Icon } from './Icon'
 
 /** Tracks a download run would work on; failed tracks are skipped until you fix them. */
@@ -49,10 +50,11 @@ export function Progress({ playlist }: { playlist: Playlist }) {
 }
 
 export function PlaylistCard({ playlist }: { playlist: Playlist }) {
+  const pathOf = usePlaylistPath()
   const covers = playlist.covers.length >= 4 ? playlist.covers : playlist.covers.slice(0, 1)
   return (
     <article className="playlist-card">
-      <Link to={`/playlist/${playlist.id}`}>
+      <Link to={pathOf(playlist.id)}>
         <div className={covers.length === 4 ? 'mosaic' : 'mosaic single'}>
           {covers.map((url) => (
             <img key={url} src={coverUrl(url)} alt="" loading="lazy" />

@@ -201,6 +201,14 @@ def _follow_moved_folders(db: LibraryDB, con: Any, playlists: List[Any]) -> None
             folder, count = folders.most_common(1)[0]
             if count * 2 > total:
                 con.execute("UPDATE playlists SET directory = %s WHERE id = %s", (db.stored_path(folder), playlist["id"]))
+                # Moved into another folder in Explorer: show it in that folder in the app too.
+                group = db.folder_of(folder)
+                taken = con.execute(
+                    "SELECT 1 FROM playlists WHERE lower(folder) = lower(%s) AND lower(name) = lower(%s) AND id != %s",
+                    (group, playlist["name"], playlist["id"]),
+                ).fetchone()
+                if group is not None and group != playlist["folder"] and not taken:
+                    con.execute("UPDATE playlists SET folder = %s WHERE id = %s", (group, playlist["id"]))
 
 
 def review_list(db: LibraryDB) -> List[Dict[str, Any]]:

@@ -155,7 +155,14 @@ def build(db: LibraryDB, playlists: List[OldPlaylist]) -> Tuple[Dict[str, Row], 
                 )
                 if parents:
                     directory = parents.most_common(1)[0][0]
-                    notes.append(f"{playlist.name}: MP3s are in {db.stored_path(directory)}, so new ones will go there too")
+                    note = f"{playlist.name}: MP3s are in {db.stored_path(directory)}, so new ones will go there too"
+                    # Show it in the folder its MP3s are in, not the one its CSV was in.
+                    group = db.folder_of(directory)
+                    taken = any(p is not playlist and (p.folder, p.name) == (group, playlist.name) for p in playlists)
+                    if group is not None and group != playlist.folder and not taken:
+                        playlist.folder = group
+                        note += f", and it's in the {group or 'top'} folder"
+                    notes.append(note)
             stored = db.stored_path(directory)
             playlist_id = db.add_playlist(con, playlist.name, playlist.folder, stored, playlist.columns)
             for position, row in enumerate(playlist.rows, start=1):

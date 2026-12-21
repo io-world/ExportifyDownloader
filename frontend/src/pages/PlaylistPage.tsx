@@ -1,14 +1,16 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, Navigate, useParams } from 'react-router'
 import { api, type Status, type Track } from '../api'
 import { FixTrackDialog } from '../components/FixTrackDialog'
 import { Icon } from '../components/Icon'
+import { MoveToFolder } from '../components/MoveToFolder'
 import { DownloadButton, Progress } from '../components/PlaylistCard'
 import { STATUS_LABELS } from '../components/StatusBadge'
 import { TrackCard } from '../components/TrackCard'
 import { TrackTable, type SortKey } from '../components/TrackTable'
 import { usePlayer } from '../player'
+import { findPlaylistId, usePlaylistPaths } from '../urls'
 import { useView, ViewToggle } from '../view'
 
 const SORTS: Record<SortKey, { label: string; compare?: (a: Track, b: Track) => number }> = {
@@ -21,8 +23,24 @@ const SORTS: Record<SortKey, { label: string; compare?: (a: Track, b: Track) => 
   length: { label: 'Length', compare: (a, b) => (a.durationSeconds ?? 0) - (b.durationSeconds ?? 0) },
 }
 
-export function PlaylistPage() {
-  const { id = '' } = useParams()
+/** Opens the playlist an address such as /wandy/trap_(wandy) is for. */
+export function PlaylistRoute() {
+  const { folder = '', name = '' } = useParams()
+  const paths = usePlaylistPaths()
+  if (!paths) return <p className="notice">Loading tracks...</p>
+  const id = findPlaylistId(paths, folder, name)
+  if (id) return <PlaylistPage key={id} id={id} />
+  // Addresses from before playlists had readable ones, such as /playlist/8.
+  const oldAddress = folder.toLowerCase() === 'playlist' ? paths.get(name) : undefined
+  if (oldAddress) return <Navigate to={oldAddress} replace />
+  return (
+    <p className="notice">
+      This playlist wasn't found. It may have been moved or renamed. <Link to="/">Go to your playlists</Link>
+    </p>
+  )
+}
+
+export function PlaylistPage({ id }: { id: string }) {
   const { data, error, isPending } = useQuery({
     queryKey: ['library', 'playlist', id],
     queryFn: () => api.playlist(id),
@@ -70,6 +88,13 @@ export function PlaylistPage() {
           <DownloadButton playlist={data} />
         </div>
       </header>
+      <details className="folder-details">
+        <summary>Folder: {data.folder || 'No folder'}</summary>
+        <MoveToFolder key={data.id} playlist={data} />
+      </details>
+      <p className="muted exportify-link">
+        <Link to={`/exportify#playlist-${data.id}`}>Exportify files for this playlist</Link>
+      </p>
       <div className="filters">
         <label className="grow">
           Search

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { api, type Playlist } from '../api'
 import { CollapsibleSection } from '../components/CollapsibleSection'
@@ -6,8 +6,36 @@ import { ImportDialog } from '../components/ImportDialog'
 import { downloadable, PlaylistCard } from '../components/PlaylistCard'
 import { Icon } from '../components/Icon'
 import { PlaylistTable } from '../components/PlaylistTable'
-import { useStartJobs } from '../jobs'
+import { useJobs, useStartJobs } from '../jobs'
 import { useView, ViewToggle } from '../view'
+
+/** Renames a folder in the app and on disk, along with the MP3 folders of the playlists in it. */
+function RenameFolderButton({ folder }: { folder: string }) {
+  const queryClient = useQueryClient()
+  const { busy } = useJobs()
+  const rename = useMutation({
+    mutationFn: (newName: string) => api.renameFolder(folder, newName),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['library'] }),
+    onError: (error) => window.alert(`"${folder}" wasn't renamed. ${error.message}`),
+  })
+
+  function ask() {
+    const newName = window.prompt(`New name for the folder "${folder}":`, folder)?.trim()
+    if (newName && newName !== folder) rename.mutate(newName)
+  }
+
+  return (
+    <button
+      type="button"
+      className="button"
+      disabled={busy || rename.isPending}
+      title={busy ? 'Wait for the download to finish first.' : undefined}
+      onClick={ask}
+    >
+      {rename.isPending ? 'Renaming...' : 'Rename'}
+    </button>
+  )
+}
 
 export function PlaylistsPage() {
   const { data, error, isPending } = useQuery({ queryKey: ['library', 'playlists'], queryFn: api.playlists })
@@ -105,6 +133,7 @@ export function PlaylistsPage() {
           storageKey={`playlists/${folder}`}
           title={folder || 'Other playlists'}
           summary={playlists.length === 1 ? '1 playlist' : `${playlists.length} playlists`}
+          action={folder ? <RenameFolderButton folder={folder} /> : undefined}
         >
           {view === 'table' ? (
             <PlaylistTable playlists={playlists} />

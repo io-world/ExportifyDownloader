@@ -31,7 +31,7 @@ from .csv_work_state import (
     derive_row_keys,
 )
 from .postgres import LibraryProblem, Server, data_folder, lock_bytes
-from .utils import utc_now
+from .utils import clean_folder_name, utc_now
 
 # Columns this project adds; everything else in a row comes from Exportify.
 OWN_COLUMNS = {ID_COLUMN, ROW_KEY_COLUMN, IN_PLAYLIST_COLUMN, *TRACKING_COLUMNS}
@@ -117,6 +117,10 @@ class LibraryBusy(RuntimeError):
 
 class RowChanged(RuntimeError):
     """The song was changed elsewhere (for example in the app) since this row was read."""
+
+
+class MoveRefused(RuntimeError):
+    """A playlist move or folder rename that wasn't done. Nothing was changed; the message is for the user."""
 
 
 def normalise_name(value: str) -> str:
@@ -233,6 +237,153 @@ class LibraryDB:
             raise RuntimeError(f'More than one playlist is called "{wanted}". Use one of: {options}')
         names = "\n  ".join(playlist_label(p) for p in playlists) or "(none yet)"
         raise RuntimeError(f'There is no playlist called "{wanted}". Playlists:\n  {names}')
+
+    # ---------- folders ----------
+    # A playlist's folder is the group the app shows it in, and its MP3s are kept in
+    # playlists/<folder>/<playlist>. Moving and renaming change both, so they always match.
+
+    @property
+    def playlists_dir(self) -> Path:
+        return self.root / "playlists"
+
+    def folder_of(self, directory: Path | str) -> Optional[str]:
+        """The folder a playlist's MP3 directory is in: "" right in playlists/, None if it's somewhere else."""
+        try:
+            parts = self.full_path(str(directory)).relative_to(self.playlists_dir).parts
+        except ValueError:
+            return None
+        if len(parts) == 1:
+            return ""
+        if len(parts) == 2 and not parts[0].startswith("_"):
+            return parts[0]
+        return None
+
+    def move_playlist(self, playlist_id: int, folder: str) -> Row:
+        """Put a playlist in another folder and move its MP3s to match. Raises ValueError or MoveRefused.
+
+        The caller makes sure no download is running.
+        """
+        folder = clean_folder_name(folder)
+        playlist = self.playlist(playlist_id)
+        if playlist is None:
+            raise MoveRefused("Playlist not found.")
+        others = [p for p in self.playlists() if p["id"] != playlist_id]
+        # "auxiliary" joins the existing "Auxiliary" rather than starting a second folder.
+        folder = next((p["folder"] for p in others if p["folder"].casefold() == folder.casefold()), folder)
+        if any(p["folder"] == folder and normalise_name(p["name"]) == normalise_name(playlist["name"]) for p in others):
+            raise MoveRefused(f'{folder or "No folder"} already has a playlist called "{playlist["name"]}".')
+
+        old = self.output_dir(playlist)
+        new = (self.playlists_dir / folder if folder else self.playlists_dir) / old.name
+
+        def update(con: "psycopg.Connection[Row]") -> None:
+            con.execute("UPDATE playlists SET folder = %s WHERE id = %s", (folder, playlist_id))
+            self._repoint(con, old, new)
+
+        if self.folder_of(old) is None:
+            # Its MP3s are kept outside playlists/, so leave them there and only change the group.
+            with self.write() as con:
+                con.execute("UPDATE playlists SET folder = %s WHERE id = %s", (folder, playlist_id))
+        else:
+            self._rename_then_update(old, new, update)
+        return self.playlist(playlist_id)
+
+    def rename_folder(self, old_name: str, new_name: str) -> int:
+        """Rename a folder in the app and on disk. Returns how many playlists it holds. Raises ValueError or MoveRefused."""
+        new_name = clean_folder_name(new_name)
+        if not new_name:
+            raise ValueError("Enter a name for the folder.")
+        playlists = self.playlists()
+        members = [p for p in playlists if old_name and p["folder"] == old_name]
+        if not members:
+            raise MoveRefused(f'There is no folder called "{old_name}".')
+        if new_name == old_name:
+            return len(members)
+        if any(p["folder"].casefold() == new_name.casefold() and p["folder"] != old_name for p in playlists):
+            raise MoveRefused(f'There is already a folder called "{new_name}". Move the playlists into it one at a time.')
+        old, new = self.playlists_dir / old_name, self.playlists_dir / new_name
+
+        def update(con: "psycopg.Connection[Row]") -> None:
+            # A playlist of this folder whose MP3s are somewhere else keeps them there.
+            con.execute("UPDATE playlists SET folder = %s WHERE folder = %s", (new_name, old_name))
+            self._repoint(con, old, new)
+
+        self._rename_then_update(old, new, update)
+        return len(members)
+
+    def _repoint(self, con: "psycopg.Connection[Row]", old: Path, new: Path) -> None:
+        """Every stored path in the old directory now starts with the new one."""
+        before, after = self.stored_path(old), self.stored_path(new)
+        if before == after:
+            return
+        values = {"before": before, "after": after, "n": len(before)}
+        con.execute(
+            """UPDATE files SET path = %(after)s || substr(path, %(n)s + 1)
+               WHERE lower(left(path, %(n)s + 1)) = lower(%(before)s || '/')""",
+            values,
+        )
+        con.execute(
+            """UPDATE playlists SET directory = %(after)s || substr(directory, %(n)s + 1)
+               WHERE lower(directory) = lower(%(before)s) OR lower(left(directory, %(n)s + 1)) = lower(%(before)s || '/')""",
+            values,
+        )
+
+    def _rename_then_update(self, old: Path, new: Path, update: Any) -> None:
+        """Rename the folder on disk (if it's there), then update the library. If that fails, the folder goes back."""
+        same_place = os.path.normcase(os.path.abspath(old)) == os.path.normcase(os.path.abspath(new))
+        rename = old.is_dir() and str(old) != str(new)
+        made_parent = False
+        if rename:
+            if not same_place and new.exists():
+                raise MoveRefused(f"{self.stored_path(new)} already exists, so nothing was moved.")
+            if not new.parent.exists():
+                new.parent.mkdir(parents=True)
+                made_parent = True
+            try:
+                os.rename(old, new)
+            except OSError as exc:
+                if made_parent:
+                    new.parent.rmdir()
+                raise MoveRefused(
+                    f"Windows couldn't move {self.stored_path(old)} ({exc.strerror or exc}). "
+                    "Close any program using its files, or wait for OneDrive to finish syncing, then try again."
+                ) from exc
+        try:
+            with self.write() as con:
+                update(con)
+        except BaseException:
+            if rename:
+                os.rename(new, old)  # the library didn't change, so the files go back too
+                if made_parent:
+                    new.parent.rmdir()
+            raise
+        if rename and not same_place and old.parent != self.playlists_dir:
+            try:
+                old.parent.rmdir()  # the folder it came from, if that's now empty
+            except OSError:
+                pass
+        self._move_exportify_copies(old, new)
+
+    def _move_exportify_copies(self, old: Path, new: Path) -> None:
+        """The copies of its Exportify files follow (see exportify_files.py). Best effort: they can be rewritten."""
+        copies = self.playlists_dir / "_exportify"
+        try:
+            source = copies / old.relative_to(self.playlists_dir)
+            target = copies / new.relative_to(self.playlists_dir)
+        except ValueError:
+            return
+        if not source.is_dir() or str(source) == str(target):
+            return
+        same_place = os.path.normcase(source) == os.path.normcase(target)
+        try:
+            if not same_place and target.exists():
+                return
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.rename(source, target)
+            if not same_place and source.parent != copies:
+                source.parent.rmdir()
+        except OSError:
+            pass
 
     # ---------- rows ----------
 

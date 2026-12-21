@@ -1,8 +1,10 @@
 import { Link } from 'react-router'
 import { coverUrl, type Playlist } from '../api'
+import { usePlaylistPath } from '../urls'
 import { DownloadButton, Progress } from './PlaylistCard'
 
 export function PlaylistTable({ playlists }: { playlists: Playlist[] }) {
+  const pathOf = usePlaylistPath()
   return (
     <div className="table-wrap">
       <table className="table playlist-table">
@@ -22,7 +24,7 @@ export function PlaylistTable({ playlists }: { playlists: Playlist[] }) {
           {playlists.map((playlist) => (
             <tr key={playlist.id}>
               <td>
-                <Link to={`/playlist/${playlist.id}`} className="cell-title">
+                <Link to={pathOf(playlist.id)} className="cell-title">
                   {playlist.covers[0] && <img src={coverUrl(playlist.covers[0])} alt="" loading="lazy" />}
                   <strong>{playlist.name}</strong>
                 </Link>

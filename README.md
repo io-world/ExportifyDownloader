@@ -77,8 +77,12 @@ The first command installs PostgreSQL if needed. The second only reports. The th
 
 Double-click `start_app.bat`. It starts a small server on this PC only and opens http://127.0.0.1:8765 in your browser. Close the window to stop it, along with any download it started.
 
+For a step-by-step guide to every page and setting, see [USER_GUIDE.md](USER_GUIDE.md), also shown in the app under **Guide**. The app shows that file as it is, so edit it there and run `npm run build` in `frontend/` to update the app.
+
 - **Playlists**: everything in the library, grouped by folder. Open one to search, filter and play its tracks.
+- **Folders**: open a playlist and use **Folder** to move it to another folder or a new one; **Rename** on a folder renames it. Both move the MP3 folders in `playlists/` too, so the app and Explorer always match. A folder exists while it has a playlist in it. Not possible while a download runs.
 - **Add playlists** (on the Playlists page): choose or drop Exportify CSVs, or its Export All zip. You see what's new and what was removed before anything is saved, and the library is backed up first. Songs no longer in a playlist keep their history and MP3, are labelled, and aren't downloaded.
+- **Exportify files**: a copy of every file you add, newest first, with Download and Show in folder. The copies are saved in `playlists/_exportify`, in the same folders as your music, and follow a playlist when you move it. The library keeps the real copy, so a missing one is written again when the app starts.
 - **Needs attention**: unmatched and failed tracks. Pick a match, try again, or run the resolver with or without AI. **Files to review** lists MP3s on disk that look like a song without one: play it, then use or ignore it.
 - **Downloads**: current job, queue, live log and Stop. Logs are saved in `run_logs/app_*.txt`.
 - **Settings**: edits `downloader.config.json`. Also backs up and restores the library, finds moved files, and exports every playlist to CSV.
@@ -89,7 +93,7 @@ The first start builds the front end and needs Node.js 22.22 or newer. After cha
 
 ## Run
 
-Add playlists in the app first. Then `tools\run.bat`, or this command from the project folder, downloads the playlist chosen in the settings, or all of them if none is chosen:
+Add playlists in the app first. Then `tools\run.bat`, or this command from the project folder, downloads the playlist named by `Playlist` in `downloader.config.json`, or all of them if it's empty:
 
 ```bash
 python main.py
@@ -111,7 +115,7 @@ Defaults are loaded from `downloader.config.json`.
 - Edit `downloader.config.json` to keep your preferred settings in one place.
 - CLI flags always override config values.
 - You can point to another config with `--config-path`.
-- `Playlist` is the playlist `python main.py` and `run.bat` use. Empty means all of them.
+- `Playlist` is the playlist `python main.py` and `run.bat` use. Empty means all of them. It's only set here, not in the app; moving or renaming that playlist's folder in the app keeps it pointing at the right playlist.
 - `Limit` is the maximum number of rows to process in one run. `0` means no limit.
 - `DownloadEnabled` controls whether rows stop after resolution or continue into audio download.
 - `SleepRequests` is the yt-dlp delay between requests. The current config default is `1.1`.

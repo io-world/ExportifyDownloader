@@ -19,7 +19,10 @@ import psycopg
 
 from ..core.backup import make_backup
 from ..core.csv_work_state import ROW_KEY_COLUMN, derive_row_keys, is_removed
+from ..core.exportify_files import try_write_copies
 from ..core.library_db import OWN_COLUMNS, normalise_name
+from ..core.utils import clean_folder_name
+from ..core.utils import clean_name as core_clean_name
 from .library import Library, LibraryError, Row, display_name, text
 
 REQUIRED_COLUMNS = ["Track Name", "Artist Name(s)", "Track Duration (ms)"]
@@ -28,7 +31,6 @@ MAX_CSV_BYTES = 20_000_000
 MAX_ZIP_FILES = 500
 MAX_ZIP_BYTES = 100_000_000
 MAX_HELD_FILES = 1000
-WINDOWS_RESERVED = {"con", "prn", "aux", "nul", *(f"{n}{i}" for n in ("com", "lpt") for i in range(1, 10))}
 
 
 class ImportProblem(Exception):
@@ -75,12 +77,10 @@ def without_copy_number(stem: str) -> str:
 
 
 def clean_name(value: str, what: str) -> str:
-    cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", value).strip(" .")[:100].strip(" .")
-    if not cleaned:
-        raise LibraryError(400, f"Enter a name for the {what}.")
-    if cleaned.split(".")[0].strip().casefold() in WINDOWS_RESERVED:
-        raise LibraryError(400, f"Windows doesn't allow the name {cleaned}.")
-    return cleaned
+    try:
+        return core_clean_name(value, what)
+    except ValueError as exc:
+        raise LibraryError(400, str(exc)) from exc
 
 
 def song(row: Row) -> Dict[str, str]:
@@ -249,13 +249,18 @@ class Importer:
                     "removed": len(preview["removed"]),
                 }
             )
+        if any(result["ok"] for result in results):
+            problem = try_write_copies(self.library.db)  # the library has the file either way
+            if problem:
+                print(problem, flush=True)
         return results
 
     def _new_playlist(self, folder: str, name: str) -> Dict[str, Any]:
         db = self.library.db
-        folder_name = clean_name(folder, "folder") if folder.strip() else ""
-        if folder_name.startswith("_"):
-            raise LibraryError(400, "Folder names can't start with an underscore; the app ignores those folders.")
+        try:
+            folder_name = clean_folder_name(folder)
+        except ValueError as exc:
+            raise LibraryError(400, str(exc)) from exc
         stem = re.sub(r"\s+", "_", clean_name(name, "playlist"))
         wanted = (folder_name.casefold(), normalise_name(stem))
         if any((p["folder"].casefold(), normalise_name(p["name"])) == wanted for p in db.playlists()):

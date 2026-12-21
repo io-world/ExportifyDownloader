@@ -13,6 +13,7 @@ import webbrowser
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, AsyncIterator, Dict, List, Literal, Optional
+from urllib.parse import quote
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
@@ -22,13 +23,16 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..core.backup import backup_dir, list_backups, make_backup, restore_backup, try_daily_backup
 from ..core.env_file import load_env_file
+from ..core.exportify_files import import_file, list_files, playlist_folder, root_folder, try_write_copies
 from ..core.file_scan import scan_files
 from ..core.library_db import (
     LibraryBusy,
     LibraryDB,
     LibraryProblem,
+    MoveRefused,
     library_lock,
     new_library,
+    playlist_label,
 )
 from ..core.utils import parse_rate_limit, shorten_error_message
 from ..launcher.config import (
@@ -42,6 +46,7 @@ from ..launcher.config import (
 from .importer import MAX_UPLOAD_BYTES, Importer
 from .jobs import JobManager, JobsBusy
 from .library import Library, LibraryError, display_name
+from .paths import BrowseBusy, browse, describe_cookies, describe_ffmpeg, start_folder
 from .search import search_tracks
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -74,6 +79,19 @@ class ImportItem(BaseModel):
     folder: str = ""
 
 
+class MoveRequest(BaseModel):
+    folder: str = ""
+
+
+class OpenFolderRequest(BaseModel):
+    playlistId: Optional[str] = None
+
+
+class RenameFolderRequest(BaseModel):
+    name: str
+    newName: str
+
+
 class ApplyRequest(BaseModel):
     items: List[ImportItem] = Field(min_length=1)
 
@@ -86,10 +104,22 @@ class RestoreRequest(BaseModel):
     name: str
 
 
+class BrowseRequest(BaseModel):
+    setting: Literal["CookiesFile", "FfmpegPath"]
+    value: str = ""
+
+
+class PathsRequest(BaseModel):
+    CookiesFile: str = ""
+    CookiesFromBrowser: str = ""
+    FfmpegPath: str = ""
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    Playlist: str
+    # Playlist (which playlist tools\run.bat downloads) is a command-line setting:
+    # the app neither shows nor changes it, and saving keeps the config's value.
     DurationTolerance: int = Field(ge=0, le=120)
     SearchResults: int = Field(ge=1, le=50)
     DownloadEnabled: bool
@@ -126,8 +156,18 @@ def create_app(config_path: Path, port: int, dev: bool = False) -> FastAPI:
     importer = Importer(library)
     search_lock = threading.Lock()
 
+    def write_copies_quietly() -> None:
+        try:
+            problem = try_write_copies(db)
+        except Exception as exc:  # no library yet, or a damaged one: the restore screen deals with that
+            problem = f"Copies of the Exportify files weren't checked ({exc})."
+        if problem:
+            print(problem, flush=True)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        # Fill in any missing copies in playlists/_exportify, in the background so the app opens at once.
+        threading.Thread(target=write_copies_quietly, daemon=True).start()
         yield
         jobs.stop()
 
@@ -257,6 +297,76 @@ def create_app(config_path: Path, port: int, dev: bool = False) -> FastAPI:
             make_backup(db, "before-scan")
             return scan_files(db, library.playlists_dir).as_json()
 
+    def change_folders(backup_reason: str, change: Any) -> Any:
+        """Run a move or rename with no download running anywhere, after a backup.
+
+        tools\\run.bat finds its playlist by "folder/name", so that setting follows the playlist.
+        """
+        try:
+            config = load_config(config_path)
+        except RuntimeError:
+            config = None
+        wanted = str((config or {}).get("Playlist") or "").strip()
+        target = None
+        if wanted:
+            try:
+                target = db.find_playlist(wanted)["id"]
+            except RuntimeError:
+                pass
+        with jobs.idle(), library_lock(exclusive=True):
+            make_backup(db, backup_reason)
+            try:
+                result = change()
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from exc
+            except MoveRefused as exc:
+                raise HTTPException(409, str(exc)) from exc
+        if config is not None and target is not None:
+            try:
+                db.find_playlist(wanted)
+            except RuntimeError:
+                save_config(config_path, {**config, "Playlist": playlist_label(db.playlist(target))})
+        write_copies_quietly()  # in case a copy couldn't follow its playlist
+        return result
+
+    @app.post("/api/playlists/{playlist_id}/move")
+    def move_playlist(playlist_id: str, body: MoveRequest) -> Dict[str, Any]:
+        playlist = library.find(playlist_id)
+        moved = change_folders("before-move", lambda: db.move_playlist(playlist["id"], body.folder))
+        return {"id": str(moved["id"]), "folder": moved["folder"]}
+
+    @app.post("/api/folders/rename")
+    def rename_folder(body: RenameFolderRequest) -> Dict[str, Any]:
+        count = change_folders("before-rename", lambda: db.rename_folder(body.name, body.newName))
+        return {"playlists": count}
+
+    @app.get("/api/exportify")
+    def exportify_files() -> List[Dict[str, Any]]:
+        return list_files(db)
+
+    @app.get("/api/exportify/{import_id}")
+    def exportify_file(import_id: int) -> Response:
+        record = import_file(db, import_id)
+        if record is None:
+            raise HTTPException(404, "This file isn't in the library.")
+        name = Path(record["filename"]).name
+        ascii_name = name.encode("ascii", "replace").decode().replace('"', "_")
+        headers = {"Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}"}
+        return Response(bytes(record["content"]), media_type="text/csv", headers=headers)
+
+    @app.post("/api/exportify/open")
+    def open_exportify_folder(body: OpenFolderRequest) -> Dict[str, bool]:
+        """Show the folder in Explorer. The server only answers this PC."""
+        write_copies_quietly()
+        folder = playlist_folder(db, library.find(body.playlistId)) if body.playlistId else root_folder(db)
+        while not folder.is_dir() and folder != db.playlists_dir:
+            folder = folder.parent
+        try:
+            os.startfile(folder)  # type: ignore[attr-defined]  # Windows only, like the rest of this app
+        except (OSError, AttributeError) as exc:
+            raise HTTPException(500, f"The folder couldn't be opened ({exc}).") from exc
+        return {"ok": True}
+
     @app.get("/api/library/export")
     def export() -> Response:
         headers = {"Content-Disposition": f'attachment; filename="playlists_{dt.date.today():%Y%m%d}.zip"'}
@@ -329,7 +439,29 @@ def create_app(config_path: Path, port: int, dev: bool = False) -> FastAPI:
 
     def settings_response(settings: Dict[str, Any]) -> Dict[str, Any]:
         key_set = bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
-        return {"settings": settings, "aiKeySet": key_set}
+        shown = {k: v for k, v in settings.items() if k != "Playlist"}
+        return {"settings": shown, "aiKeySet": key_set}
+
+    @app.post("/api/settings/browse")
+    async def browse_path(body: BrowseRequest) -> Dict[str, Optional[str]]:
+        """Open a Windows dialog on this PC to choose a file or folder. The server only answers this PC."""
+        kind = "file" if body.setting == "CookiesFile" else "folder"
+        title = "Choose your YouTube cookies file" if kind == "file" else "Choose the folder that has ffmpeg.exe"
+        try:
+            chosen = await run_in_threadpool(browse, kind, title, start_folder(ROOT, body.value))
+        except BrowseBusy as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except (RuntimeError, OSError) as exc:
+            raise HTTPException(500, str(exc)) from exc
+        return {"path": chosen}
+
+    @app.post("/api/settings/paths")
+    def setting_paths(body: PathsRequest) -> Dict[str, Any]:
+        """The full path each file or folder setting points at, for the values being edited."""
+        return {
+            "CookiesFile": describe_cookies(ROOT, body.CookiesFile, body.CookiesFromBrowser),
+            "FfmpegPath": describe_ffmpeg(ROOT, body.FfmpegPath),
+        }
 
     @app.get("/api/settings")
     def get_settings() -> Dict[str, Any]:
@@ -341,13 +473,6 @@ def create_app(config_path: Path, port: int, dev: bool = False) -> FastAPI:
         problem = settings_problem(settings)
         if problem:
             raise HTTPException(400, problem)
-        if settings["Playlist"].strip():
-            try:
-                db.find_playlist(settings["Playlist"])
-            except LibraryProblem:
-                raise
-            except RuntimeError as exc:
-                raise HTTPException(400, str(exc).split("\n")[0]) from exc
         try:
             merged = {**load_config(config_path), **settings}
         except RuntimeError as exc:

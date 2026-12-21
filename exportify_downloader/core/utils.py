@@ -97,6 +97,29 @@ def clean_meta_value(value: str) -> str:
     return value.replace("\x00", "").strip()
 
 
+WINDOWS_RESERVED = {"con", "prn", "aux", "nul", *(f"{n}{i}" for n in ("com", "lpt") for i in range(1, 10))}
+
+
+def clean_name(value: str, what: str) -> str:
+    """A name Windows accepts for a file or folder. Raises ValueError with a message for the user."""
+    cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", value).strip(" .")[:100].strip(" .")
+    if not cleaned:
+        raise ValueError(f"Enter a name for the {what}.")
+    if cleaned.split(".")[0].strip().casefold() in WINDOWS_RESERVED:
+        raise ValueError(f"Windows doesn't allow the name {cleaned}.")
+    return cleaned
+
+
+def clean_folder_name(value: str) -> str:
+    """A playlist folder name, or "" for no folder. Raises ValueError with a message for the user."""
+    if not value.strip():
+        return ""
+    folder = clean_name(value, "folder")
+    if folder.startswith("_"):
+        raise ValueError("Folder names can't start with an underscore; the app ignores those folders.")
+    return folder
+
+
 def extract_spotify_track_id(track_uri: str) -> str:
     value = clean_meta_value(track_uri)
     if not value:

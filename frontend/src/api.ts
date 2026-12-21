@@ -139,6 +139,16 @@ export interface ReviewFile {
 
 export type SettingsValues = Record<string, string | number | boolean>
 
+/** Settings that hold a file or folder path. */
+export type PathSetting = 'CookiesFile' | 'FfmpegPath'
+
+/** The full path a file or folder setting points at, and whether it's usable. */
+export interface PathInfo {
+  path: string
+  ok: boolean
+  note: string
+}
+
 export interface SettingsResponse {
   settings: SettingsValues
   aiKeySet: boolean
@@ -191,6 +201,12 @@ export const api = {
   compareImport: (id: string, playlistId: string | null) =>
     request<ImportPreview>('/import/compare', 'POST', { id, playlistId }),
   applyImport: (items: ImportItem[]) => request<ImportResult[]>('/import/apply', 'POST', { items }),
+  movePlaylist: (id: string, folder: string) =>
+    request<{ id: string; folder: string }>(`/playlists/${encodeURIComponent(id)}/move`, 'POST', { folder }),
+  renameFolder: (name: string, newName: string) =>
+    request<{ playlists: number }>('/folders/rename', 'POST', { name, newName }),
+  exportifyFiles: () => request<ExportifyPlaylist[]>('/exportify'),
+  openExportifyFolder: (playlistId?: string) => request('/exportify/open', 'POST', { playlistId: playlistId ?? null }),
   startJobs: (kind: JobKind, playlistIds: string[]) => request('/jobs', 'POST', { kind, playlistIds }),
   stopJobs: () => request('/jobs/stop', 'POST'),
   library: () => request<LibraryStatus>('/library'),
@@ -202,9 +218,34 @@ export const api = {
   review: (id: number, action: 'use' | 'ignore') => request(`/review/${id}`, 'POST', { action }),
   settings: () => request<SettingsResponse>('/settings'),
   saveSettings: (settings: SettingsValues) => request<SettingsResponse>('/settings', 'PUT', settings),
+  browseSetting: (setting: PathSetting, value: string) =>
+    request<{ path: string | null }>('/settings/browse', 'POST', { setting, value }),
+  settingPaths: (values: { CookiesFile: string; CookiesFromBrowser: string; FfmpegPath: string }) =>
+    request<Record<PathSetting, PathInfo>>('/settings/paths', 'POST', values),
 }
 
 export const exportUrl = '/api/library/export'
+
+export const exportifyFileUrl = (id: number) => `/api/exportify/${id}`
+
+/** A copy of a file added from exportify.app. */
+export interface ExportifyFile {
+  id: number
+  filename: string
+  importedAt: string
+  songs: number
+  size: number
+  /** Where the copy is, relative to the project, such as "playlists/_exportify/Wandy/trap_(wandy)/....csv". */
+  path: string
+}
+
+export interface ExportifyPlaylist {
+  playlistId: string
+  name: string
+  folder: string
+  path: string
+  files: ExportifyFile[]
+}
 
 /** Stands in for a playlist id when the player plays a file under review. */
 export const REVIEW = 'review'

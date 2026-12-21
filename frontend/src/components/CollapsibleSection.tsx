@@ -6,10 +6,12 @@ interface Props {
   storageKey: string
   title: string
   summary: string
+  /** Shown next to the title, outside the toggle button. */
+  action?: ReactNode
   children: ReactNode
 }
 
-export function CollapsibleSection({ storageKey, title, summary, children }: Props) {
+export function CollapsibleSection({ storageKey, title, summary, action, children }: Props) {
   const key = `collapsed:${storageKey}`
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(key) === '1')
   const contentId = useId()
@@ -22,19 +24,22 @@ export function CollapsibleSection({ storageKey, title, summary, children }: Pro
 
   return (
     <section>
-      <h2>
-        <button
-          type="button"
-          className="section-toggle"
-          aria-expanded={!collapsed}
-          aria-controls={contentId}
-          onClick={toggle}
-        >
-          <Icon name="chevron" />
-          {title}
-          <span className="section-summary">{summary}</span>
-        </button>
-      </h2>
+      <div className="section-header">
+        <h2>
+          <button
+            type="button"
+            className="section-toggle"
+            aria-expanded={!collapsed}
+            aria-controls={contentId}
+            onClick={toggle}
+          >
+            <Icon name="chevron" />
+            {title}
+            <span className="section-summary">{summary}</span>
+          </button>
+        </h2>
+        {action}
+      </div>
       <div id={contentId} hidden={collapsed}>
         {!collapsed && children}
       </div>

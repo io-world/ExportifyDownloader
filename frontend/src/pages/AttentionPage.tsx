@@ -6,6 +6,7 @@ import { FixTrackDialog, type FixTarget } from '../components/FixTrackDialog'
 import { ReviewList } from '../components/ReviewList'
 import { StatusBadge } from '../components/StatusBadge'
 import { useStartJobs } from '../jobs'
+import { usePlaylistPath } from '../urls'
 
 const REASONS: Partial<Record<Track['status'], string>> = {
   missing: 'Marked as downloaded, but the file is gone. The next download gets it again.',
@@ -18,6 +19,7 @@ export function AttentionPage() {
   const start = useStartJobs()
   const queryClient = useQueryClient()
   const [fixing, setFixing] = useState<FixTarget | null>(null)
+  const pathOf = usePlaylistPath()
   const retry = useMutation({
     mutationFn: ({ playlistId, track }: FixTarget) => api.updateTrack(playlistId, track.key, { action: 'retry' }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['library'] }),
@@ -52,7 +54,7 @@ export function AttentionPage() {
         <section key={group.id}>
           <div className="section-header">
             <h2>
-              <Link to={`/playlist/${group.id}`}>{group.name}</Link> <span className="muted">({group.attention})</span>
+              <Link to={pathOf(group.id)}>{group.name}</Link> <span className="muted">({group.attention})</span>
             </h2>
             {(group.counts.unresolved ?? 0) > 0 && (
               <div className="button-row">

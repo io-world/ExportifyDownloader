@@ -1,7 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import { api, type ImportPreview, type ImportSong, type Playlist } from '../api'
 import { useJobs, useStartJobs } from '../jobs'
+import { FolderPicker, folderNames } from './FolderPicker'
 import { Icon } from './Icon'
 
 interface Entry {
@@ -18,8 +20,6 @@ interface Props {
   dropped: File[]
   onClose: () => void
 }
-
-const NEW_FOLDER = '/new' // can't clash: folder names never contain a slash
 
 function startsTicked(preview: ImportPreview): boolean {
   if (preview.kind === 'update') return !preview.mostRemoved
@@ -55,7 +55,7 @@ export function ImportDialog({ playlists, dropped, onClose }: Props) {
   const { busy } = useJobs()
   const queryClient = useQueryClient()
   const start = useStartJobs()
-  const folders = [...new Set(playlists.map((playlist) => playlist.folder).filter(Boolean))]
+  const folders = folderNames(playlists)
 
   const compare = useMutation({
     mutationFn: ({ id, playlistId }: { id: string; playlistId: string | null }) => api.compareImport(id, playlistId),
@@ -157,32 +157,7 @@ export function ImportDialog({ playlists, dropped, onClose }: Props) {
                   onChange={(event) => update(preview.id, { name: event.target.value })}
                 />
               </label>
-              <label>
-                Folder
-                <select
-                  value={entry.newFolder ? NEW_FOLDER : entry.folder}
-                  onChange={(event) => {
-                    const newFolder = event.target.value === NEW_FOLDER
-                    update(preview.id, { newFolder, folder: newFolder ? '' : event.target.value })
-                  }}
-                >
-                  {folders.map((folder) => (
-                    <option key={folder}>{folder}</option>
-                  ))}
-                  <option value="">No folder</option>
-                  <option value={NEW_FOLDER}>New folder...</option>
-                </select>
-              </label>
-              {entry.newFolder && (
-                <label>
-                  New folder name
-                  <input
-                    value={entry.folder}
-                    maxLength={100}
-                    onChange={(event) => update(preview.id, { folder: event.target.value })}
-                  />
-                </label>
-              )}
+              <FolderPicker folders={folders} value={entry} onChange={(choice) => update(preview.id, choice)} />
             </>
           )}
         </div>
@@ -238,6 +213,15 @@ export function ImportDialog({ playlists, dropped, onClose }: Props) {
               </li>
             ))}
           </ul>
+          {results.some((result) => result.ok) && (
+            <p className="muted">
+              A copy of each file is saved in playlists\_exportify. See them under{' '}
+              <Link to="/exportify" onClick={onClose}>
+                Exportify files
+              </Link>
+              .
+            </p>
+          )}
           {start.error && <p className="error-text">{start.error.message}</p>}
           <div className="button-row">
             {toDownload.length > 0 && (

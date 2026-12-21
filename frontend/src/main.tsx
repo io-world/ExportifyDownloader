@@ -8,7 +8,9 @@ import { SideMenu } from './components/SideMenu'
 import { JobsProvider } from './jobs'
 import { AttentionPage } from './pages/AttentionPage'
 import { DownloadsPage } from './pages/DownloadsPage'
-import { PlaylistPage } from './pages/PlaylistPage'
+import { ExportifyFilesPage } from './pages/ExportifyFilesPage'
+import { GuidePage } from './pages/GuidePage'
+import { PlaylistRoute } from './pages/PlaylistPage'
 import { PlaylistsPage } from './pages/PlaylistsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { PlayerProvider } from './player'
@@ -28,10 +30,12 @@ createRoot(document.getElementById('root')!).render(
                 <LibraryGate>
                   <Routes>
                     <Route path="/" element={<PlaylistsPage />} />
-                    <Route path="/playlist/:id" element={<PlaylistPage />} />
                     <Route path="/attention" element={<AttentionPage />} />
                     <Route path="/downloads" element={<DownloadsPage />} />
+                    <Route path="/exportify" element={<ExportifyFilesPage />} />
                     <Route path="/settings" element={<SettingsPage />} />
+                    <Route path="/guide" element={<GuidePage />} />
+                    <Route path="/:folder/:name" element={<PlaylistRoute />} />
                     <Route
                       path="*"
                       element={
