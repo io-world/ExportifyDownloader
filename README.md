@@ -31,7 +31,8 @@ Download Spotify playlists as MP3s from YouTube Music, all from a web app on you
 
 - **Playlists**: everything in the library, grouped by folder. Add or update playlists by dropping Exportify CSVs or its Export All zip. You see what changed before anything is saved, and the library is backed up first. Open a playlist to search, filter and play its songs, move it to another folder, download it, retry its failed songs or refresh its tags. Each playlist has its own address, such as `/dj_set/2_house_bass`.
 - **Needs attention**: unmatched and failed songs. Choose a match, paste a link, retry, or search again with or without AI. **Files to review** lists MP3s on disk that look like a song without one.
-- **Downloads**: the running job, the queue, the live log and Stop. Logs are saved in `run_logs/app_*.txt`.
+- **Downloads**: the running job, the queue, the live log and Stop. Logs are saved in `run_logs/app_*.txt`, and deleted after **Keep logs for (days)** (30 by default) by a daily cleanup, which also clears empty folders left in `playlists/_downloading`.
+- **Schedules**: run a job (Download, Retry failed songs, Find matches, Refresh tags) for chosen playlists or all of them, every few hours, daily or weekly. Schedules run while the app is open; missed runs are skipped. They're saved in `schedules.json` (not in Git).
 - **Exportify files**: a copy of every file you add, saved in `playlists/_exportify` in the same folders as your music.
 - **Settings**: edits `downloader.config.json`, backs up and restores the library, finds moved files and exports every playlist to CSV.
 - **Guide**: the user guide.
@@ -75,7 +76,7 @@ python -m exportify_downloader.core.postgres stop   # stop the server; it starts
 
 ## Settings File
 
-`downloader.config.json` holds the settings the Settings page edits. The values in Git are the defaults: `Limit 0`, `DownloadEnabled true`, `DurationTolerance 10`, `SearchResults 6`, `SleepRequests 1.1`, `LimitRate 4M`, `ThrottledRate 50K`, `SleepInterval 10`, `MaxSleepInterval 35`, `IdOrder priority`. The user guide explains each one.
+`downloader.config.json` holds the settings the Settings page edits. The values in Git are the defaults: `Limit 0`, `DownloadEnabled true`, `DurationTolerance 10`, `SearchResults 6`, `SleepRequests 1.1`, `LimitRate 4M`, `ThrottledRate 50K`, `SleepInterval 10`, `MaxSleepInterval 35`, `IdOrder priority`, `KeepLogsDays 30` (used when missing from the file). The user guide explains each one.
 
 `music youtube cookies.txt` in the project folder is used automatically when no other cookie source is set.
 

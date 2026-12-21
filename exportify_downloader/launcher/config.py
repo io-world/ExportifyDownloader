@@ -32,6 +32,8 @@ DEFAULTS: Dict[str, Any] = {
     "CookiesFromBrowser": "",
     "CookiesFile": "",
     "FfmpegPath": "",
+    # How long the app keeps its logs in run_logs. 0 keeps them for good.
+    "KeepLogsDays": 30,
 }
 
 

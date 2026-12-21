@@ -8,3 +8,7 @@ run_logs/*
 frontend/node_modules/
 frontend/dist/
 backups/
+
+# Your scheduled jobs (made in the app)
+schedules.json
+schedules.json.tmp

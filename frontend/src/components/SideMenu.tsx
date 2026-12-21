@@ -9,6 +9,7 @@ const LINKS: { to: string; label: string; icon: IconName }[] = [
   { to: '/', label: 'Playlists', icon: 'grid' },
   { to: '/attention', label: 'Needs attention', icon: 'alert' },
   { to: '/downloads', label: 'Downloads', icon: 'download' },
+  { to: '/schedules', label: 'Schedules', icon: 'clock' },
   { to: '/exportify', label: 'Exportify files', icon: 'file' },
   { to: '/settings', label: 'Settings', icon: 'settings' },
   { to: '/guide', label: 'Guide', icon: 'help' },

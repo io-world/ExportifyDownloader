@@ -10,7 +10,7 @@ This guide covers everything you can do in the app, from adding a playlist to do
 
 The first start takes a few minutes, because it sets up the library database. After that it starts in seconds.
 
-The menu on the left has the pages **Playlists**, **Needs attention**, **Downloads**, **Exportify files** and **Settings**, and this **Guide**.
+The menu on the left has the pages **Playlists**, **Needs attention**, **Downloads**, **Schedules**, **Exportify files** and **Settings**, and this **Guide**.
 
 ## Adding a playlist
 
@@ -91,6 +91,27 @@ Pauses between songs are normal. They keep YouTube from limiting you (see [Setti
 
 Each download is also saved as a text file in `run_logs\app_*.txt`.
 
+## Schedules
+
+**Schedules** runs jobs on their own, on a timetable. For example: download all playlists every day at 03:00, so songs you add in Spotify arrive overnight, or retry failed songs once a week.
+
+Press **New schedule** and choose:
+
+- **Job**: Download, Retry failed songs, Find matches, Find matches with AI, or Refresh tags. Find matches with AI spends your Anthropic API credit on every run, and needs `ANTHROPIC_API_KEY` in the `.env` file.
+- **Playlists**: **All playlists**, which includes playlists you add later, or tick the ones you want.
+- **When**:
+  - **every few hours** (1 to 168)
+  - **daily** at a time
+  - **weekly** on the days you pick, at a time.
+
+  Times are on this PC's clock.
+
+Each schedule shows when it runs next and when it last ran. **Run now** starts it straight away without changing its timetable, **Pause** stops it until you press **Resume**, and **Edit** and **Delete** do what they say.
+
+A scheduled job joins the queue on the Downloads page like any other, labelled "(scheduled)". If the same job for the same playlist is already waiting, it isn't added twice.
+
+**Schedules only run while the app is open.** If the app is closed (or the PC is off) when a schedule is due, that run is skipped, and the schedule runs at its next time. The schedules themselves are saved in `schedules.json` in the project folder.
+
 ## Fixing a song
 
 **Needs attention** lists every song that couldn't be matched or downloaded, grouped by playlist.
@@ -155,12 +176,14 @@ Press **Advanced** to see these. The defaults work for most people.
 | **Cookies file** | empty | The path to a YouTube cookies file exported from your browser. Cookies let YouTube treat downloads as coming from your account, which helps when it limits you or asks you to sign in. If this and the next setting are both empty, the app uses `music youtube cookies.txt` in the project folder when it exists. |
 | **Use cookies from a browser** | empty | A browser name such as `edge`, `firefox` or `chrome`, to read the cookies from that browser directly instead of a file. Used instead of the cookies file. |
 | **FFmpeg folder** | empty | The folder containing `ffmpeg.exe` and `ffprobe.exe`, which turn downloads into MP3s. Leave empty to use the FFmpeg Windows finds on its own (on PATH). |
+| **Keep logs for (days)** | 30 | How many days the app keeps the logs of its jobs (`app_` and `run_` files in `run_logs`). Once a day, older ones are deleted. Other files in `run_logs` are never touched. 0 keeps them for good. |
 | **Redo tracks that are already downloaded** | Off | Downloads every song again, even ones you already have. Leave it off except for a one-off redo, because while it's on every download goes through the whole playlist again. |
 
 ### Library and backups
 
 Below the settings:
 
+- **Clean up now** deletes logs older than **Keep logs for (days)**, and the empty folders downloads sometimes leave in `playlists\_downloading`. The app also does this once a day on its own. Folders are only cleaned while nothing is downloading.
 - **Back up now** saves a copy of the library: playlists, matches and statuses. A backup is also made every day you use the app, and before every import, restore and file search. They're kept in the project's `backups` folder.
 - **Find moved files** is for after you move or rename MP3s or folders yourself, in Explorer. The app finds them again by the song ID saved inside each MP3, and reports how many it reconnected, how many are still missing, and how many to review (see [Files to review](#files-to-review)).
 - **Export to CSV** downloads a zip with one CSV per playlist: the Exportify columns plus each song's status and YouTube link.

@@ -62,7 +62,8 @@ class JobManager:
                 raise JobsBusy()
             yield
 
-    def add(self, kind: str, playlist_id: str, name: str, limit: int = 0) -> None:
+    def add(self, kind: str, playlist_id: str, name: str, limit: int = 0, scheduled: bool = False) -> None:
+        """Queue a job, unless the same job for the same playlist is already waiting or running."""
         with self._lock:
             waiting = [self._active, *self._queue]
             if any(j and j["kind"] == kind and j["playlistId"] == playlist_id for j in waiting):
@@ -71,7 +72,7 @@ class JobManager:
                 {
                     "id": self._next_id,
                     "kind": kind,
-                    "label": JOB_LABELS[kind],
+                    "label": JOB_LABELS[kind] + (" (scheduled)" if scheduled else ""),
                     "playlistId": playlist_id,
                     "name": name,
                     "limit": limit,

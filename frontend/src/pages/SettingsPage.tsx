@@ -112,6 +112,14 @@ const ADVANCED: FieldInfo[] = [
     browse: true,
   },
   {
+    key: 'KeepLogsDays',
+    label: 'Keep logs for (days)',
+    hint: 'Older download logs are deleted once a day. 0 keeps them for good.',
+    type: 'number',
+    min: 0,
+    max: 3650,
+  },
+  {
     key: 'ForceRedownload',
     label: 'Redo tracks that are already downloaded',
     hint: 'Normally off. While on, every run goes through the whole playlist again.',
@@ -148,6 +156,8 @@ const TIPS: Record<string, string> = {
     'A browser name such as edge, firefox or chrome, to read cookies from that browser directly. Used instead of the cookies file.',
   FfmpegPath:
     'The folder containing ffmpeg.exe and ffprobe.exe, which turn downloads into MP3s. Leave empty to use the FFmpeg Windows finds on its own (on PATH).',
+  KeepLogsDays:
+    'How many days the app keeps the logs of its jobs (app_ and run_ files in run_logs). Once a day, and when you press Clean up now, older ones are deleted. Other files in run_logs are never touched. 0 keeps them for good. Default: 30.',
   ForceRedownload:
     "Downloads every song again, even ones you already have. Leave it off except for a one-off redo, because while it's on every download goes through the whole playlist again. Default: off.",
 }
@@ -230,6 +240,7 @@ const DEFAULTS: SettingsValues = {
   MaxSleepInterval: 35,
   SleepRequests: 1.1,
   ThrottledRate: '50K',
+  KeepLogsDays: 30,
   ForceRedownload: false,
 }
 

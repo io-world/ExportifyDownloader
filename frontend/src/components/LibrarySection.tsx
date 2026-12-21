@@ -67,6 +67,7 @@ export function LibrarySection() {
   const library = useQuery({ queryKey: ['library-status'], queryFn: api.library })
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['library-status'] })
   const backup = useMutation({ mutationFn: api.makeBackup, onSuccess: refresh })
+  const clean = useMutation({ mutationFn: api.cleanUp })
   const scan = useMutation({
     mutationFn: api.scanFiles,
     onSuccess: () => {
@@ -78,10 +79,11 @@ export function LibrarySection() {
   function run(action: { mutate: () => void }) {
     backup.reset()
     scan.reset()
+    clean.reset()
     action.mutate()
   }
 
-  const problem = backup.error ?? scan.error
+  const problem = backup.error ?? scan.error ?? clean.error
   const found = scan.data
   return (
     <section aria-labelledby="library-heading">
@@ -103,6 +105,15 @@ export function LibrarySection() {
         >
           {scan.isPending ? 'Looking for files...' : 'Find moved files'}
         </button>
+        <button
+          type="button"
+          className="button"
+          disabled={clean.isPending}
+          title="Delete logs older than the days set under Advanced, and empty leftover download folders"
+          onClick={() => run(clean)}
+        >
+          {clean.isPending ? 'Cleaning up...' : 'Clean up now'}
+        </button>
         <a className="button" href={exportUrl} download>
           Export to CSV
         </a>
@@ -110,6 +121,12 @@ export function LibrarySection() {
       <div role="status">
         {problem && <p className="error-text">{problem.message}</p>}
         {backup.isSuccess && <p className="success-text">Backup saved.</p>}
+        {clean.data && (
+          <p className="success-text">
+            Deleted {count(clean.data.logs, 'old log', 'old logs')} and{' '}
+            {count(clean.data.folders, 'empty folder', 'empty folders')}.
+          </p>
+        )}
         {found && (
           <>
             <p className="success-text">

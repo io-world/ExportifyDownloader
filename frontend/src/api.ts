@@ -186,6 +186,30 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
   return data as T
 }
 
+/** When a schedule runs. Days are 0 (Monday) to 6 (Sunday); times are "HH:MM" on this PC's clock. */
+export type Timing =
+  | { every: 'hours'; hours: number }
+  | { every: 'day'; time: string }
+  | { every: 'week'; days: number[]; time: string }
+
+/** The parts of a schedule you choose. */
+export interface ScheduleFields {
+  name: string
+  kind: JobKind
+  /** Every playlist when the job runs, including ones added later. */
+  all: boolean
+  playlistIds: string[]
+  timing: Timing
+  paused: boolean
+}
+
+export interface Schedule extends ScheduleFields {
+  id: string
+  /** Local time of the next run, or null while paused. */
+  nextRun: string | null
+  lastRun: { at: string; queued: number; skipped: number; manual: boolean } | null
+}
+
 const trackPath = (playlistId: string, key: string) => `${playlistId}/tracks/${encodeURIComponent(key)}`
 
 export const api = {
@@ -207,6 +231,12 @@ export const api = {
   exportifyFiles: () => request<ExportifyPlaylist[]>('/exportify'),
   openExportifyFolder: (playlistId?: string) => request('/exportify/open', 'POST', { playlistId: playlistId ?? null }),
   startJobs: (kind: JobKind, playlistIds: string[]) => request('/jobs', 'POST', { kind, playlistIds }),
+  schedules: () => request<Schedule[]>('/schedules'),
+  saveSchedule: (fields: ScheduleFields, id?: string) =>
+    id ? request<Schedule>(`/schedules/${id}`, 'PUT', fields) : request<Schedule>('/schedules', 'POST', fields),
+  deleteSchedule: (id: string) => request(`/schedules/${id}`, 'DELETE'),
+  runSchedule: (id: string) => request<{ queued: number; skipped: number }>(`/schedules/${id}/run`, 'POST'),
+  cleanUp: () => request<{ logs: number; folders: number }>('/housekeeping/clean', 'POST'),
   stopJobs: () => request('/jobs/stop', 'POST'),
   library: () => request<LibraryStatus>('/library'),
   makeBackup: () => request<{ name: string }>('/library/backup', 'POST'),

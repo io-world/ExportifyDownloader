@@ -25,6 +25,7 @@ from ..core.backup import backup_dir, list_backups, make_backup, restore_backup,
 from ..core.env_file import load_env_file
 from ..core.exportify_files import import_file, list_files, playlist_folder, root_folder, try_write_copies
 from ..core.file_scan import scan_files
+from ..core.housekeeping import clean_logs, clean_staging
 from ..core.library_db import (
     LibraryBusy,
     LibraryDB,
@@ -46,6 +47,7 @@ from .importer import MAX_UPLOAD_BYTES, Importer
 from .jobs import JobManager, JobsBusy
 from .library import Library, LibraryError, display_name
 from .paths import BrowseBusy, browse, describe_cookies, describe_ffmpeg, start_folder
+from .schedules import ScheduleStore, Scheduler
 from .search import search_tracks
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -132,6 +134,7 @@ class Settings(BaseModel):
     CookiesFromBrowser: str
     CookiesFile: str
     FfmpegPath: str
+    KeepLogsDays: int = Field(default=30, ge=0, le=3650)
 
 
 def settings_problem(settings: Dict[str, Any]) -> str:
@@ -162,11 +165,35 @@ def create_app(config_path: Path, port: int, dev: bool = False) -> FastAPI:
         if problem:
             print(problem, flush=True)
 
+    def clean_up() -> Dict[str, int]:
+        """Delete old logs, and the empty folders downloads leave (only while nothing is downloading)."""
+        try:
+            days = int(current_settings().get("KeepLogsDays") or 0)
+        except (HTTPException, TypeError, ValueError):
+            days = 0  # can't read the settings, so keep everything
+        logs = clean_logs(ROOT / "run_logs", days)
+        folders = 0 if jobs.busy else clean_staging(library.playlists_dir)
+        return {"logs": logs, "folders": folders}
+
+    def quiet_clean_up() -> None:
+        result = clean_up()
+        if result["logs"] or result["folders"]:
+            print(f"Cleanup: deleted {result['logs']} old logs and {result['folders']} empty folders.", flush=True)
+
+    scheduler = Scheduler(
+        ScheduleStore(ROOT / "schedules.json"),
+        playlists=lambda: [(str(p["id"]), display_name(p)) for p in db.playlists()],
+        add_job=lambda kind, playlist_id, name, scheduled: jobs.add(kind, playlist_id, name, scheduled=scheduled),
+        housekeeping=quiet_clean_up,
+    )
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         # Fill in any missing copies in playlists/_exportify, in the background so the app opens at once.
         threading.Thread(target=write_copies_quietly, daemon=True).start()
+        scheduler.start()
         yield
+        scheduler.stop()
         jobs.stop()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -253,6 +280,47 @@ def create_app(config_path: Path, port: int, dev: bool = False) -> FastAPI:
             "message": message,
             "backups": list_backups(backup_dir(ROOT)),
         }
+
+    @app.post("/api/housekeeping/clean")
+    def clean_now() -> Dict[str, int]:
+        return clean_up()
+
+    @app.get("/api/schedules")
+    def list_schedules() -> List[Dict[str, Any]]:
+        try:
+            return scheduler.describe()
+        except RuntimeError as exc:
+            raise HTTPException(500, str(exc)) from exc
+
+    @app.post("/api/schedules")
+    def create_schedule(body: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            return scheduler.create(body)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.put("/api/schedules/{schedule_id}")
+    def update_schedule(schedule_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            return scheduler.update(schedule_id, body)
+        except KeyError as exc:
+            raise HTTPException(404, "This schedule isn't there any more.") from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.delete("/api/schedules/{schedule_id}")
+    def delete_schedule(schedule_id: str) -> Dict[str, bool]:
+        if not scheduler.store.delete(schedule_id):
+            raise HTTPException(404, "This schedule isn't there any more.")
+        return {"ok": True}
+
+    @app.post("/api/schedules/{schedule_id}/run")
+    def run_schedule(schedule_id: str) -> Dict[str, Any]:
+        """Run now: queue its jobs straight away. Its timetable doesn't change."""
+        schedule = scheduler.store.get(schedule_id)
+        if schedule is None:
+            raise HTTPException(404, "This schedule isn't there any more.")
+        return scheduler.run(schedule, dt.datetime.now(), manual=True)
 
     @app.post("/api/library/backup")
     def back_up() -> Dict[str, str]:
