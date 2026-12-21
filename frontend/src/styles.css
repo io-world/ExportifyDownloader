@@ -184,6 +184,15 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
+a.menu-status {
+  color: var(--text);
+  text-decoration: none;
+}
+
+a.menu-status:hover {
+  background: var(--border);
+}
+
 .menu-toggle {
   display: none;
 }

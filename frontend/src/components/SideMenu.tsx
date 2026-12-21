@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { NavLink } from 'react-router'
+import { Link, NavLink } from 'react-router'
 import { api } from '../api'
 import { useJobs } from '../jobs'
 import { Icon, type IconName } from './Icon'
@@ -54,11 +54,16 @@ export function SideMenu() {
           </p>
         )}
         {connected && active && (
-          <div className="menu-status">
+          <Link
+            to="/downloads"
+            className="menu-status"
+            title="Show this job on the Downloads page"
+            onClick={() => setOpen(false)}
+          >
             <strong>{active.name}</strong>
             <span>{active.current || 'Starting...'}</span>
             {queue.length > 0 && <span>{queue.length} more in the queue</span>}
-          </div>
+          </Link>
         )}
       </aside>
     </>
