@@ -13,7 +13,6 @@ const LINKS: { to: string; label: string; icon: IconName }[] = [
   { to: '/schedules', label: 'Schedules', icon: 'clock' },
   { to: '/exportify', label: 'Exportify files', icon: 'file' },
   { to: '/settings', label: 'Settings', icon: 'settings' },
-  { to: '/guide', label: 'Guide', icon: 'help' },
 ]
 
 export function SideMenu() {
@@ -68,6 +67,10 @@ export function SideMenu() {
           </Link>
         )}
         <nav className="menu-bottom" aria-label="About the app">
+          <NavLink to="/guide" onClick={() => setOpen(false)}>
+            <Icon name="help" />
+            <span>Guide</span>
+          </NavLink>
           <NavLink to="/versions" onClick={() => setOpen(false)}>
             <Icon name="package" />
             <span>Versions</span>
