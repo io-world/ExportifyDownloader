@@ -95,8 +95,8 @@ Press **Download** on a playlist, or **Download all**. The **Downloads** page sh
 
 - the playlist being worked on, and the song it's on now
 - **Up next**: other playlists waiting their turn. One playlist downloads at a time.
-- **Finished since the app started**, with how many songs were done and how many had problems
-- the **Log**, line by line.
+- the **Log**, line by line
+- **Finished since the app started**, with how many songs were done and how many had problems.
 
 Click a playlist's name on this page to open it, or "N with problems" on a finished one to see those songs on **Needs attention**. While something downloads, clicking it at the bottom of the menu on the left opens this page at the **Log**.
 

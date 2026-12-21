@@ -102,6 +102,21 @@ export function DownloadsPage() {
         </section>
       )}
 
+      <section id="log" className="log-section">
+        <h2>Log</h2>
+        <pre
+          ref={log}
+          className="log"
+          tabIndex={0}
+          aria-label="Download log"
+          onScroll={({ currentTarget: box }) => {
+            follow.current = box.scrollHeight - box.scrollTop - box.clientHeight < 40
+          }}
+        >
+          {lines.length ? lines.map((line) => line.text).join('\n') : 'The log appears here when something runs.'}
+        </pre>
+      </section>
+
       {finished.length > 0 && (
         <section>
           <h2>Finished since the app started</h2>
@@ -123,21 +138,6 @@ export function DownloadsPage() {
           </ul>
         </section>
       )}
-
-      <section id="log" className="log-section">
-        <h2>Log</h2>
-        <pre
-          ref={log}
-          className="log"
-          tabIndex={0}
-          aria-label="Download log"
-          onScroll={({ currentTarget: box }) => {
-            follow.current = box.scrollHeight - box.scrollTop - box.clientHeight < 40
-          }}
-        >
-          {lines.length ? lines.map((line) => line.text).join('\n') : 'The log appears here when something runs.'}
-        </pre>
-      </section>
     </>
   )
 }
